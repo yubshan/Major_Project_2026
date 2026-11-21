@@ -48,7 +48,7 @@ class Renderer:
         x, y = camera.apply(x, y)
 
         # Wall dimensions
-        wall_height = 48
+        wall_height = 32
 
         half_width = TILE_WIDTH // 2
         half_height = TILE_HEIGHT // 2
@@ -99,10 +99,10 @@ class Renderer:
         x, y = grid_to_screen(row, col)
         x, y = camera.apply(x, y)
 
-        obstacle_height = 24
+        obstacle_height = 16
 
         half_width = TILE_WIDTH // 2
-        half_height = TILE_HEIGHT // 2
+        half_height =TILE_HEIGHT // 2
 
         # Bottom diamond corners
         left = (x - half_width, y + half_height)

@@ -104,32 +104,178 @@ while running:
     screen.fill(BACKGROUND_COLOR)
 
     # Render map
+    
+    # Draw all floor tiles first
+    for row in range(map_data["rows"]):
+        for col in range(map_data["cols"]):
+            renderer.draw_tile(row, col, camera)
+
+    # Prepare objects for depth sorting
+    
+    # Prepare objects for depth sorting
+    render_items = []
+
     for row in range(map_data["rows"]):
         for col in range(map_data["cols"]):
 
             tile_type = map_data["tiles"][row][col]
 
-            renderer.draw_tile(row, col, camera)
-
             if tile_type == TILE_WALL:
-                renderer.draw_wall(row, col, camera)
+                render_items.append(
+                    (row + col, "wall", row, col)
+                )
 
             elif tile_type == TILE_OBSTACLE:
-                renderer.draw_obstacle(row, col, camera)
+                render_items.append(
+                    (row + col, "obstacle", row, col)
+                )
 
-    # Draw rescue robot
-    robot.draw(screen, camera, grid_to_screen)
+    # Add robot to depth sorting
+    render_items.append(
+        (robot.x + robot.y, "robot", None, None)
+    )
 
-    # Display robot grid position
-    font = pygame.font.SysFont(None, 28)
+    # Sort objects from back to front
+    render_items.sort(key=lambda item: item[0])
 
+    # Draw objects in sorted order
+    for depth, item_type, row, col in render_items:
+
+        if item_type == "wall":
+            renderer.draw_wall(row, col, camera)
+
+        elif item_type == "obstacle":
+            renderer.draw_obstacle(row, col, camera)
+
+        elif item_type == "robot":
+            robot.draw(screen, camera, grid_to_screen)
+
+
+    
+    # Robot direction and obstacle detection panel
+
+    font = pygame.font.SysFont(None, 26)
+
+    # Get robot facing direction
+    directions = {
+        0: ("Front", (1, 0)),
+        90: ("Left", (0, -1)),
+        180: ("Back", (-1, 0)),
+        270: ("Right", (0, 1))
+    }
+
+    direction_name, (row_change, col_change) = directions[robot.angle]
+
+    # Calculate tile in front of robot
+    front_row = robot.grid_row + row_change
+    front_col = robot.grid_col + col_change
+
+    # Detect what is in front
+    if not (0 <= front_row < map_data["rows"] and
+            0 <= front_col < map_data["cols"]):
+
+        obstacle_status = "Outside map"
+
+    else:
+
+        front_tile = map_data["tiles"][front_row][front_col]
+
+        if front_tile == TILE_WALL:
+            obstacle_status = "Wall detected"
+
+        elif front_tile == TILE_OBSTACLE:
+            obstacle_status = "Obstacle detected"
+
+        else:
+            obstacle_status = "Path clear"
+
+    # Draw status panel
+    panel = pygame.Rect(SCREEN_WIDTH - 270, 60, 250, 125)
+
+    pygame.draw.rect(screen, (35, 40, 50), panel, border_radius=10)
+    pygame.draw.rect(screen, (180, 180, 180), panel, 2, border_radius=10)
+
+    # Panel title
+    title = font.render("ROBOT STATUS", True, (255, 255, 255))
+    screen.blit(title, (panel.x + 15, panel.y + 10))
+
+   
+    # Direction
+    direction_text = font.render(
+        f"Facing: {direction_name}",
+        True,
+        (100, 220, 255)
+    )
+    screen.blit(direction_text, (panel.x + 15, panel.y + 40))
+
+    # Visual direction arrow
+    arrow_positions = {
+        0: "DOWN",
+        90: "LEFT",
+        180: "UP",
+        270: "RIGHT"
+    }
+
+    arrow_symbols = {
+        "DOWN": "v",
+        "LEFT": "<",
+        "UP": "^",
+        "RIGHT": ">"
+    }
+
+    arrow_font = pygame.font.SysFont(None, 42)
+
+    arrow_text = arrow_font.render(
+        arrow_symbols[arrow_positions[robot.angle]],
+        True,
+        (100, 220, 255)
+    )
+
+    screen.blit(
+        arrow_text,
+        (panel.right - 45, panel.y + 32)
+    )
+    # Obstacle detection indicator
+
+    if obstacle_status == "Path clear":
+        indicator_color = (50, 220, 100)
+
+    elif obstacle_status == "Outside map":
+        indicator_color = (150, 150, 150)
+
+    else:
+        indicator_color = (255, 70, 70)
+
+    # Draw detection light
+    pygame.draw.circle(
+        screen,
+        indicator_color,
+        (panel.right - 30, panel.y + 85),
+        9
+    )
+
+    # Draw obstacle information
+    obstacle_text = font.render(
+        obstacle_status,
+        True,
+        indicator_color
+    )
+
+    screen.blit(
+        obstacle_text,
+        (panel.x + 15, panel.y + 75)
+    )
+
+
+
+    # Robot grid position
     position_text = font.render(
-        f"Robot Position: ({robot.grid_row}, {robot.grid_col})",
+        f"Position: ({robot.grid_row}, {robot.grid_col})",
         True,
         (255, 255, 255)
     )
+    screen.blit(position_text, (panel.x + 15, panel.y + 100))
 
-    screen.blit(position_text, (20, 20))
 
     # Update display
     pygame.display.flip()
