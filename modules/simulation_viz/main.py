@@ -11,6 +11,7 @@ from visualization.renderer import Renderer
 from visualization.camera import Camera
 from visualization.robot import Robot
 from visualization.isometric import grid_to_screen
+from simulation.obstacle_avoidance import ObstacleAvoidance
 
 
 # Load map data
@@ -44,6 +45,8 @@ camera = Camera(
     offset_y=100,
     speed=400
 )
+
+
 # Initialize rescue robot
 robot_image_path = BASE_DIR / "assets" / "robot" / "robot.png"
 
@@ -52,12 +55,18 @@ robot = Robot(
     grid_row=1,
     grid_col=1
 )
+
+
 # Initialize three ultrasonic sensors
 sensor_array = SensorArray(max_distance=4.0)
+
+
+# Initialize obstacle avoidance system
+obstacle_avoidance = ObstacleAvoidance(safe_distance=1.0)
+
 print("Starting position:", robot.grid_row, robot.grid_col)
+
 robot.rotate(0)
-
-
 
 
 running = True
@@ -67,8 +76,6 @@ while running:
 
     dt = clock.tick(FPS) / 1000
 
-   
-    
     # Handle events
     for event in pygame.event.get():
 
@@ -91,35 +98,71 @@ while running:
             if event.key == pygame.K_i:
                 robot.forward_held = False
 
-
     # Get keyboard input
     keys = pygame.key.get_pressed()
 
     # Camera movement using WASD
     camera.update(keys, dt)
+
     # Update robot smooth movement
     robot.update(dt)
+
     # Update ultrasonic sensors
     sensor_readings = sensor_array.update(
-    robot,
-    map_data
-)
-    # Continue moving while I is held
+        robot,
+        map_data
+    )
+    
+
+    
+    # Automatic obstacle avoidance
     if robot.forward_held and not robot.is_moving:
-     robot.move_forward(map_data)
+
+        if obstacle_avoidance.should_stop(sensor_readings):
+
+            print("Obstacle detected!")
+
+            turn_direction = obstacle_avoidance.choose_turn(
+                sensor_readings
+            )
+
+            if turn_direction == "left":
+
+                print("Turning left!")
+                robot.turn_right()
+
+            elif turn_direction == "right":
+
+                print("Turning right!")
+                robot.turn_left()
+
+            elif turn_direction == "back":
+
+                if obstacle_avoidance.is_rear_clear(
+                    robot,
+                    map_data
+                ):
+
+                    print("Both sides blocked. Turning around!")
+                    robot.rotate(robot.angle + 180)
+
+                else:
+
+                    print("All directions blocked! Robot stopped.")
+
+        else:
+
+            robot.move_forward(map_data)
+
 
     # Clear screen
     screen.fill(BACKGROUND_COLOR)
 
-    # Render map
-    
     # Draw all floor tiles first
     for row in range(map_data["rows"]):
         for col in range(map_data["cols"]):
             renderer.draw_tile(row, col, camera)
 
-   
-    
     # Prepare objects for depth sorting
     render_items = []
 
@@ -157,7 +200,8 @@ while running:
 
         elif item_type == "robot":
             robot.draw(screen, camera, grid_to_screen)
-         # Draw ultrasonic sensor rays
+
+    # Draw ultrasonic sensor rays
     sensor_array.draw(
         screen,
         robot,
@@ -165,9 +209,7 @@ while running:
         grid_to_screen
     )
 
-    
     # Robot direction and obstacle detection panel
-
     font = pygame.font.SysFont(None, 26)
 
     # Get robot facing direction
@@ -185,8 +227,10 @@ while running:
     front_col = robot.grid_col + col_change
 
     # Detect what is in front
-    if not (0 <= front_row < map_data["rows"] and
-            0 <= front_col < map_data["cols"]):
+    if not (
+        0 <= front_row < map_data["rows"]
+        and 0 <= front_col < map_data["cols"]
+    ):
 
         obstacle_status = "Outside map"
 
@@ -204,15 +248,41 @@ while running:
             obstacle_status = "Path clear"
 
     # Draw status panel
-    panel = pygame.Rect(SCREEN_WIDTH - 270, 60, 250, 215)
+    panel = pygame.Rect(
+        SCREEN_WIDTH - 270,
+        60,
+        250,
+        215
+    )
 
-    pygame.draw.rect(screen, (35, 40, 50), panel, border_radius=10)
-    pygame.draw.rect(screen, (180, 180, 180), panel, 2, border_radius=10)
+    pygame.draw.rect(
+        screen,
+        (35, 40, 50),
+        panel,
+        border_radius=10
+    )
+
+    pygame.draw.rect(
+        screen,
+        (180, 180, 180),
+        panel,
+        2,
+        border_radius=10
+    )
 
     # Panel title
-    title = font.render("ROBOT STATUS", True, (255, 255, 255))
-    screen.blit(title, (panel.x + 15, panel.y + 10))
-        # Ultrasonic sensor readings
+    title = font.render(
+        "ROBOT STATUS",
+        True,
+        (255, 255, 255)
+    )
+
+    screen.blit(
+        title,
+        (panel.x + 15, panel.y + 10)
+    )
+
+    # Ultrasonic sensor readings
     sensor_names = {
         "front": "Front",
         "front_left": "Front-Left",
@@ -246,14 +316,18 @@ while running:
         )
 
         sensor_y += 25
-   
+
     # Direction
     direction_text = font.render(
         f"Facing: {direction_name}",
         True,
         (100, 220, 255)
     )
-    screen.blit(direction_text, (panel.x + 15, panel.y + 40))
+
+    screen.blit(
+        direction_text,
+        (panel.x + 15, panel.y + 40)
+    )
 
     # Visual direction arrow
     arrow_positions = {
@@ -282,8 +356,8 @@ while running:
         arrow_text,
         (panel.right - 45, panel.y + 32)
     )
-    # Obstacle detection indicator
 
+    # Obstacle detection indicator
     if obstacle_status == "Path clear":
         indicator_color = (50, 220, 100)
 
@@ -313,21 +387,21 @@ while running:
         (panel.x + 15, panel.y + 75)
     )
 
-
-
     # Robot grid position
     position_text = font.render(
         f"Position: ({robot.grid_row}, {robot.grid_col})",
         True,
         (255, 255, 255)
     )
-    screen.blit(position_text, (panel.x + 15, panel.y + 100))
 
+    screen.blit(
+        position_text,
+        (panel.x + 15, panel.y + 100)
+    )
 
     # Update display
     pygame.display.flip()
 
+
 pygame.quit()
 sys.exit()
-
-
