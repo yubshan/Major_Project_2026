@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import pygame
 
+from visualization.sensors import SensorArray
 from simulation.map_loader import MapLoader
 from config import *
 from constants import *
@@ -51,6 +52,8 @@ robot = Robot(
     grid_row=1,
     grid_col=1
 )
+# Initialize three ultrasonic sensors
+sensor_array = SensorArray(max_distance=4.0)
 print("Starting position:", robot.grid_row, robot.grid_col)
 robot.rotate(0)
 
@@ -96,6 +99,11 @@ while running:
     camera.update(keys, dt)
     # Update robot smooth movement
     robot.update(dt)
+    # Update ultrasonic sensors
+    sensor_readings = sensor_array.update(
+    robot,
+    map_data
+)
     # Continue moving while I is held
     if robot.forward_held and not robot.is_moving:
      robot.move_forward(map_data)
@@ -110,7 +118,7 @@ while running:
         for col in range(map_data["cols"]):
             renderer.draw_tile(row, col, camera)
 
-    # Prepare objects for depth sorting
+   
     
     # Prepare objects for depth sorting
     render_items = []
@@ -149,7 +157,13 @@ while running:
 
         elif item_type == "robot":
             robot.draw(screen, camera, grid_to_screen)
-
+         # Draw ultrasonic sensor rays
+    sensor_array.draw(
+        screen,
+        robot,
+        camera,
+        grid_to_screen
+    )
 
     
     # Robot direction and obstacle detection panel
@@ -190,7 +204,7 @@ while running:
             obstacle_status = "Path clear"
 
     # Draw status panel
-    panel = pygame.Rect(SCREEN_WIDTH - 270, 60, 250, 125)
+    panel = pygame.Rect(SCREEN_WIDTH - 270, 60, 250, 215)
 
     pygame.draw.rect(screen, (35, 40, 50), panel, border_radius=10)
     pygame.draw.rect(screen, (180, 180, 180), panel, 2, border_radius=10)
@@ -198,7 +212,40 @@ while running:
     # Panel title
     title = font.render("ROBOT STATUS", True, (255, 255, 255))
     screen.blit(title, (panel.x + 15, panel.y + 10))
+        # Ultrasonic sensor readings
+    sensor_names = {
+        "front": "Front",
+        "front_left": "Front-Left",
+        "front_right": "Front-Right"
+    }
 
+    sensor_y = panel.y + 130
+
+    for sensor_name, display_name in sensor_names.items():
+
+        reading = sensor_readings[sensor_name]
+
+        if reading["status"] == "Clear":
+            color = (50, 220, 100)
+
+        elif reading["status"] == "Outside map":
+            color = (150, 150, 150)
+
+        else:
+            color = (255, 70, 70)
+
+        sensor_text = font.render(
+            f"{display_name}: {reading['distance']:.1f} tiles",
+            True,
+            color
+        )
+
+        screen.blit(
+            sensor_text,
+            (panel.x + 15, sensor_y)
+        )
+
+        sensor_y += 25
    
     # Direction
     direction_text = font.render(
