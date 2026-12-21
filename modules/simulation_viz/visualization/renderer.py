@@ -41,6 +41,37 @@ class Renderer:
             2
         )
 
+    def draw_visited_tile(self, row, col, camera):
+
+        # Convert grid coordinates to screen coordinates
+        x, y = grid_to_screen(row, col)
+
+        # Apply camera position
+        x, y = camera.apply(x, y)
+
+        # Define diamond corners
+        points = [
+            (x, y),
+            (x + TILE_WIDTH // 2, y + TILE_HEIGHT // 2),
+            (x, y + TILE_HEIGHT),
+            (x - TILE_WIDTH // 2, y + TILE_HEIGHT // 2)
+        ]
+
+        # Draw visited tile in blue
+        pygame.draw.polygon(
+            self.screen,
+            (70, 150, 220),
+            points
+        )
+
+        # Draw outline
+        pygame.draw.polygon(
+            self.screen,
+            (40, 40, 40),
+            points,
+            2
+        )    
+
     def draw_wall(self, row, col, camera):
 
         # Get isometric screen coordinates

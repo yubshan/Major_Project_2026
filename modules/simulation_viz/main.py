@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import pygame
+from simulation.visited_map import VisitedMap
 
 from visualization.sensors import SensorArray
 from simulation.map_loader import MapLoader
@@ -55,6 +56,17 @@ robot = Robot(
     grid_row=1,
     grid_col=1
 )
+# Initialize visited tile tracking
+visited_map = VisitedMap(
+    map_data["rows"],
+    map_data["cols"]
+)
+
+# Mark robot's starting position as visited
+visited_map.mark_visited(
+    robot.grid_row,
+    robot.grid_col
+)
 
 
 # Initialize three ultrasonic sensors
@@ -104,17 +116,23 @@ while running:
     # Camera movement using WASD
     camera.update(keys, dt)
 
+   
     # Update robot smooth movement
     robot.update(dt)
+
+    # Record robot's visited position
+    if not robot.is_moving:
+        visited_map.mark_visited(
+            robot.grid_row,
+            robot.grid_col
+        )
 
     # Update ultrasonic sensors
     sensor_readings = sensor_array.update(
         robot,
         map_data
     )
-    
 
-    
     # Automatic obstacle avoidance
     if robot.forward_held and not robot.is_moving:
 
@@ -154,14 +172,19 @@ while running:
 
             robot.move_forward(map_data)
 
-
     # Clear screen
     screen.fill(BACKGROUND_COLOR)
 
-    # Draw all floor tiles first
+
+          # Draw floor tiles and visited tiles
     for row in range(map_data["rows"]):
         for col in range(map_data["cols"]):
-            renderer.draw_tile(row, col, camera)
+
+            if visited_map.is_visited(row, col):
+                renderer.draw_visited_tile(row, col, camera)
+            else:
+                renderer.draw_tile(row, col, camera)
+
 
     # Prepare objects for depth sorting
     render_items = []
@@ -397,6 +420,12 @@ while running:
     screen.blit(
         position_text,
         (panel.x + 15, panel.y + 100)
+    )
+    print(
+        "Visited tiles:",
+        visited_map.get_visited_count(),
+        "| Unvisited tiles:",
+        visited_map.get_unvisited_count()
     )
 
     # Update display
