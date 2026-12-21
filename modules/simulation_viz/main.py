@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import pygame
 from simulation.visited_map import VisitedMap
+from simulation.navigation_interface import NavigationInterface
 
 from visualization.sensors import SensorArray
 from simulation.map_loader import MapLoader
@@ -75,6 +76,8 @@ sensor_array = SensorArray(max_distance=4.0)
 
 # Initialize obstacle avoidance system
 obstacle_avoidance = ObstacleAvoidance(safe_distance=1.0)
+# Initialize navigation command interface
+navigation_interface = NavigationInterface()
 
 print("Starting position:", robot.grid_row, robot.grid_col)
 
@@ -97,18 +100,16 @@ while running:
         elif event.type == pygame.KEYDOWN:
 
             if event.key == pygame.K_i:
-                robot.forward_held = True
+                navigation_interface.submit_command("move_forward")
 
             elif event.key == pygame.K_j:
-                robot.turn_left()
+                navigation_interface.submit_command("turn_left")
 
             elif event.key == pygame.K_l:
-                robot.turn_right()
+                navigation_interface.submit_command("turn_right")
 
-        elif event.type == pygame.KEYUP:
-
-            if event.key == pygame.K_i:
-                robot.forward_held = False
+            elif event.key == pygame.K_k:
+                navigation_interface.submit_command("stop")
 
     # Get keyboard input
     keys = pygame.key.get_pressed()
@@ -116,67 +117,79 @@ while running:
     # Camera movement using WASD
     camera.update(keys, dt)
 
-   
     # Update robot smooth movement
     robot.update(dt)
 
-    # Record robot's visited position
+    # Receive stop command immediately, even while moving
+    command = None
+
     if not robot.is_moving:
-        visited_map.mark_visited(
-            robot.grid_row,
-            robot.grid_col
-        )
+        command = navigation_interface.get_next_command()
 
-    # Update ultrasonic sensors
-    sensor_readings = sensor_array.update(
-        robot,
-        map_data
-    )
+        if command == "stop":
+            robot.forward_held = False
 
-    # Automatic obstacle avoidance
-    if robot.forward_held and not robot.is_moving:
+        elif command and not robot.is_moving:
 
-        if obstacle_avoidance.should_stop(sensor_readings):
+            if command == "move_forward":
+                robot.forward_held = True
 
-            print("Obstacle detected!")
-
-            turn_direction = obstacle_avoidance.choose_turn(
-                sensor_readings
-            )
-
-            if turn_direction == "left":
-
-                print("Turning left!")
-                robot.turn_right()
-
-            elif turn_direction == "right":
-
-                print("Turning right!")
+            elif command == "turn_left":
                 robot.turn_left()
 
-            elif turn_direction == "back":
+            elif command == "turn_right":
+                robot.turn_right()
 
-                if obstacle_avoidance.is_rear_clear(
-                    robot,
-                    map_data
-                ):
+        # Record visited position
+        if not robot.is_moving:
+            visited_map.mark_visited(
+                robot.grid_row,
+                robot.grid_col
+            )
 
-                    print("Both sides blocked. Turning around!")
-                    robot.rotate(robot.angle + 180)
+        # Update ultrasonic sensors
+        sensor_readings = sensor_array.update(
+            robot,
+            map_data
+        )
 
-                else:
+        # Automatic obstacle avoidance
+        if robot.forward_held and not robot.is_moving:
 
-                    print("All directions blocked! Robot stopped.")
+            if obstacle_avoidance.should_stop(sensor_readings):
 
-        else:
+                print("Obstacle detected!")
 
-            robot.move_forward(map_data)
+                robot.forward_held = False
 
-    # Clear screen
-    screen.fill(BACKGROUND_COLOR)
+                turn_direction = obstacle_avoidance.choose_turn(
+                    sensor_readings
+                )
 
+                if turn_direction == "left":
+                    print("Turning left!")
+                    robot.turn_right()
 
-          # Draw floor tiles and visited tiles
+                elif turn_direction == "right":
+                    print("Turning right!")
+                    robot.turn_left()
+
+                elif turn_direction == "back":
+
+                    if obstacle_avoidance.is_rear_clear(
+                        robot,
+                        map_data
+                    ):
+                        print("Turning around!")
+                        robot.rotate(robot.angle + 180)
+
+                    else:
+                        print("All directions blocked!")
+
+            else:
+                robot.move_forward(map_data)
+
+    # Draw floor tiles and visited tiles
     for row in range(map_data["rows"]):
         for col in range(map_data["cols"]):
 
@@ -184,7 +197,6 @@ while running:
                 renderer.draw_visited_tile(row, col, camera)
             else:
                 renderer.draw_tile(row, col, camera)
-
 
     # Prepare objects for depth sorting
     render_items = []
@@ -421,6 +433,7 @@ while running:
         position_text,
         (panel.x + 15, panel.y + 100)
     )
+
     print(
         "Visited tiles:",
         visited_map.get_visited_count(),
