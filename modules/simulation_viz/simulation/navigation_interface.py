@@ -30,17 +30,32 @@ class NavigationInterface:
         # Share robot position and sensor information
     def update_robot_state(self, robot, sensor_readings):
 
-        self.robot_state = {
-            "position": {
-                "row": robot.grid_row,
-                "col": robot.grid_col
-            },
-            "direction": robot.angle,
-            "is_moving": robot.is_moving,
-            "sensors": sensor_readings
+     self.robot_state = {
+        "position": {
+            "row": robot.grid_row,
+            "col": robot.grid_col
+        },
+
+        "direction": robot.angle,
+
+        "is_moving": robot.is_moving,
+
+        "sensors": {
+            "front": sensor_readings["front"],
+            "front_left": sensor_readings["front_left"],
+            "front_right": sensor_readings["front_right"]
         }
+    }
 
     # Get current robot information
     def get_robot_state(self):
 
         return self.robot_state
+    def get_robot_position(self):
+     return self.robot_state.get("position", {})
+
+    def get_sensor_readings(self):
+     return self.robot_state.get("sensors", {})
+
+    def get_robot_direction(self):
+     return self.robot_state.get("direction")

@@ -112,9 +112,10 @@ while running:
                 navigation_interface.submit_command("stop")
 
             elif event.key == pygame.K_p:
-             print("P KEY PRESSED!")
-             print("\n--- ROBOT STATE ---")
-             print(navigation_interface.get_robot_state())
+              print("\n--- ROBOT STATE ---")
+              print("Position:", navigation_interface.get_robot_position())
+              print("Direction:", navigation_interface.get_robot_direction())
+              print("Sensor Readings:", navigation_interface.get_sensor_readings())
              
 
     # Get keyboard input
