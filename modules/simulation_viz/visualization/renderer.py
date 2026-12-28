@@ -1,5 +1,6 @@
 
 import pygame
+from pathlib import Path
 
 from constants import TILE_WIDTH, TILE_HEIGHT
 from visualization.isometric import grid_to_screen
@@ -9,6 +10,31 @@ class Renderer:
 
     def __init__(self, screen):
         self.screen = screen
+
+        # Load fire sprite
+        base_dir = Path(__file__).resolve().parent.parent
+        fire_path = base_dir / "assets" / "fire" / "fire.png"
+        self.fire_image = pygame.image.load(
+            str(fire_path)
+        ).convert_alpha()
+
+        # Resize fire sprite
+        self.fire_image = pygame.transform.smoothscale(
+            self.fire_image,
+            (48, 64)
+        )
+        # Load victim sprite
+        victim_path = base_dir / "assets" / "victims" / "victim.png"
+
+        self.victim_image = pygame.image.load(
+            str(victim_path)
+        ).convert_alpha()
+
+        # Resize victim sprite
+        self.victim_image = pygame.transform.smoothscale(
+            self.victim_image,
+            (48, 56)
+        )
 
     def draw_tile(self, row, col, camera):
 
@@ -166,3 +192,40 @@ class Renderer:
             (230, 150, 80),
             [top_up, right_up, bottom_up, left_up]
         )
+    def draw_fire(self, row, col, camera):
+
+        # Convert grid position to isometric coordinates
+        x, y = grid_to_screen(row, col)
+
+        # Apply camera position
+        x, y = camera.apply(x, y)
+
+        # Position fire on the center of the tile
+        fire_rect = self.fire_image.get_rect()
+
+        fire_rect.midbottom = (
+            x,
+            y + TILE_HEIGHT
+        )
+
+        # Draw fire
+        self.screen.blit(self.fire_image, fire_rect)
+
+    def draw_victim(self, row, col, camera):
+
+        # Convert grid position to isometric coordinates
+        x, y = grid_to_screen(row, col)
+
+        # Apply camera position
+        x, y = camera.apply(x, y)
+
+        # Position victim on the tile
+        victim_rect = self.victim_image.get_rect()
+
+        victim_rect.midbottom = (
+            x,
+            y + TILE_HEIGHT
+        )
+
+        # Draw victim
+        self.screen.blit(self.victim_image, victim_rect)

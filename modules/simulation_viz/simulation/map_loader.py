@@ -49,7 +49,6 @@ class MapLoader:
                 f"Expected {rows} rows, but found {len(tiles)}"
             )
 
-        # Validate each row and tile
         valid_tile_types = (
             TILE_FLOOR,
             TILE_WALL,
@@ -82,9 +81,79 @@ class MapLoader:
                         f"column {col_index}"
                     )
 
+        # Validate victims and fires
+        victims = data.get("victims", [])
+        fires = data.get("fires", [])
+
+        if not isinstance(victims, list):
+            raise ValueError("Victims must be a list")
+
+        if not isinstance(fires, list):
+            raise ValueError("Fires must be a list")
+
+        occupied_positions = set()
+        used_ids = set()
+
+        def validate_entities(entities, entity_type):
+
+            for entity in entities:
+
+                if not isinstance(entity, dict):
+                    raise ValueError(
+                        f"Each {entity_type} must be an object"
+                    )
+
+                if not isinstance(entity.get("id"), str) or not entity["id"].strip():
+                    raise ValueError(
+                        f"Each {entity_type} must have a valid ID"
+                    )
+
+                if entity["id"] in used_ids:
+                    raise ValueError(
+                        f"Duplicate entity ID: {entity['id']}"
+                    )
+
+                used_ids.add(entity["id"])
+
+                row = entity.get("row")
+                col = entity.get("col")
+
+                if (
+                    not isinstance(row, int) or isinstance(row, bool)
+                    or not isinstance(col, int) or isinstance(col, bool)
+                ):
+                    raise ValueError(
+                        f"Invalid position for {entity_type}: {entity['id']}"
+                    )
+
+                if not (0 <= row < rows and 0 <= col < cols):
+                    raise ValueError(
+                        f"{entity_type} position outside map: {entity['id']}"
+                    )
+
+                if tiles[row][col] != TILE_FLOOR:
+                    raise ValueError(
+                        f"{entity_type} must be placed on a floor tile: "
+                        f"{entity['id']}"
+                    )
+
+                position = (row, col)
+
+                if position in occupied_positions:
+                    raise ValueError(
+                        f"Multiple entities occupy position {position}"
+                    )
+
+                occupied_positions.add(position)
+
+        validate_entities(victims, "victim")
+        validate_entities(fires, "fire")
+
         # Save validated map
         self.map_data = data
 
         print("Map validation successful!")
+        print("Victims loaded:", len(victims))
+        print("Fires loaded:", len(fires))
 
         return self.map_data

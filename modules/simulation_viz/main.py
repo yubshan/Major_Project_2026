@@ -232,6 +232,23 @@ while running:
                     (row + col, "obstacle", row, col)
                 )
 
+    # Add fires to depth sorting
+    for fire in map_data.get("fires", []):
+
+     if fire.get("active", True):
+        render_items.append(
+            (fire["row"] + fire["col"], "fire",
+             fire["row"], fire["col"])
+        )  
+    # Add victims to depth sorting
+    for victim in map_data.get("victims", []):
+
+     if not victim.get("rescued", False):
+        render_items.append(
+            (victim["row"] + victim["col"], "victim",
+             victim["row"], victim["col"])
+        )              
+
     # Add robot to depth sorting
     render_items.append(
         (robot.x + robot.y, "robot", None, None)
@@ -251,6 +268,10 @@ while running:
 
         elif item_type == "robot":
             robot.draw(screen, camera, grid_to_screen)
+        elif item_type == "fire":
+         renderer.draw_fire(row, col, camera)  
+        elif item_type == "victim":
+         renderer.draw_victim(row, col, camera)  
 
     # Draw ultrasonic sensor rays
     sensor_array.draw(

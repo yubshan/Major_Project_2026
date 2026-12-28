@@ -19,5 +19,39 @@
         [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
         [1,0,2,0,0,0,1,0,0,2,0,0,0,0,1],
         [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ],
+
+    "victims": [
+        {
+            "id": "victim_1",
+            "row": 3,
+            "col": 3,
+            "detected": false,
+            "rescued": false
+        },
+        {
+            "id": "victim_2",
+            "row": 8,
+            "col": 8,
+            "detected": false,
+            "rescued": false
+        }
+    ],
+
+    "fires": [
+        {
+            "id": "fire_1",
+            "row": 4,
+            "col": 9,
+            "active": true,
+            "detected": false
+        },
+        {
+            "id": "fire_2",
+            "row": 10,
+            "col": 4,
+            "active": true,
+            "detected": false
+        }
     ]
 }
