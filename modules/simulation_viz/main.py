@@ -111,6 +111,12 @@ while running:
             elif event.key == pygame.K_k:
                 navigation_interface.submit_command("stop")
 
+            elif event.key == pygame.K_p:
+             print("P KEY PRESSED!")
+             print("\n--- ROBOT STATE ---")
+             print(navigation_interface.get_robot_state())
+             
+
     # Get keyboard input
     keys = pygame.key.get_pressed()
 
@@ -153,6 +159,12 @@ while running:
             map_data
         )
 
+        # Share robot position and sensor readings
+        navigation_interface.update_robot_state(
+            robot,
+            sensor_readings
+        )
+
         # Automatic obstacle avoidance
         if robot.forward_held and not robot.is_moving:
 
@@ -160,7 +172,7 @@ while running:
 
                 print("Obstacle detected!")
 
-                robot.forward_held = False
+                robot.forward_hHeld = False
 
                 turn_direction = obstacle_avoidance.choose_turn(
                     sensor_readings
@@ -188,6 +200,9 @@ while running:
 
             else:
                 robot.move_forward(map_data)
+
+    # Clear previous frame to prevent map ghosting
+    screen.fill((0, 0, 0))
 
     # Draw floor tiles and visited tiles
     for row in range(map_data["rows"]):
@@ -434,12 +449,12 @@ while running:
         (panel.x + 15, panel.y + 100)
     )
 
-    print(
-        "Visited tiles:",
-        visited_map.get_visited_count(),
-        "| Unvisited tiles:",
-        visited_map.get_unvisited_count()
-    )
+    # print(
+    #     "Visited tiles:",
+    #     visited_map.get_visited_count(),
+    #     "| Unvisited tiles:",
+    #     visited_map.get_unvisited_count()
+    # )
 
     # Update display
     pygame.display.flip()
