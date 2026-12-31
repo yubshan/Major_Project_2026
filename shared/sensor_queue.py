@@ -1,11 +1,50 @@
-# Requirement / Purpose: Implements a thread-safe FIFO (First-In, First-Out) data queue using Python's native queue.Queue.
 
-# Why it is needed: During the simulation phase (Weeks 1–18), Teammate C's physics loop generates sensor readings. 
-# These readings need to stream directly into Teammate A's mapping code. A queue allows Teammate C to quickly drop
-#  data into a bucket so Teammate A can fish it out at their own pace without slowing down the visualization frame rate.
+"""
+Requirement:
+Thread-safe FIFO sensor queue shared between Simulation and Navigation.
 
-# Teammate Roles:
+Simulation & Visualization:
+    Generates sensor packets and pushes them into the queue.
 
-#     Teammate C: Instantiates the queue. Pushes simulated data packets into it inside the simulation loop.
+Navigation:
+    Retrieves sensor packets and updates the occupancy grid.
+"""
 
-#     Teammate A: Continuously listens to the queue, pops the data out, and feeds it into the occupancy grid logic.
+from queue import Queue, Empty
+
+from shared.sensor_format import validate_sensor_packet
+
+
+# Shared thread-safe FIFO queue
+sensor_queue = Queue()
+
+
+def push_sensor_packet(packet):
+    """
+    Add a validated sensor packet to the queue.
+
+    This operation does not wait for Navigation to process the packet.
+    """
+    if not validate_sensor_packet(packet):
+        raise ValueError("Cannot queue an invalid sensor packet")
+
+    sensor_queue.put(packet)
+
+
+def pop_sensor_packet(block=False, timeout=None):
+    """
+    Retrieve the oldest sensor packet.
+
+    Returns:
+        dict: Sensor packet if available.
+        None: If the queue is empty and block=False.
+    """
+    try:
+        return sensor_queue.get(block=block, timeout=timeout)
+    except Empty:
+        return None
+
+
+def get_queue_size():
+    """Return the current number of waiting packets."""
+    return sensor_queue.qsize()

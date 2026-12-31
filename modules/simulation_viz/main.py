@@ -3,11 +3,20 @@ from pathlib import Path
 import sys
 import pygame
 
-# Add project root to Python path
+# --------------------------------------------------
+# PROJECT PATH
+# --------------------------------------------------
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+
+# --------------------------------------------------
+# SHARED MODULES
+# --------------------------------------------------
+
 from shared.blackboard import Blackboard
+
 from shared.coordinate_system import (
     world_to_grid,
     grid_to_world,
@@ -16,16 +25,37 @@ from shared.coordinate_system import (
     GRID_CENTER_Y
 )
 
+from shared.sensor_queue import push_sensor_packet
+
+
+# --------------------------------------------------
+# SIMULATION MODULES
+# --------------------------------------------------
+
 from simulation.visited_map import VisitedMap
 from simulation.navigation_interface import NavigationInterface
 from simulation.map_loader import MapLoader
 from simulation.obstacle_avoidance import ObstacleAvoidance
 
-from visualization.sensors import SensorArray
+
+# --------------------------------------------------
+# VISUALIZATION MODULES
+# --------------------------------------------------
+
+from visualization.sensors import (
+    SensorArray,
+    build_sensor_json
+)
+
 from visualization.renderer import Renderer
 from visualization.camera import Camera
 from visualization.robot import Robot
 from visualization.isometric import grid_to_screen
+
+
+# --------------------------------------------------
+# CONFIGURATION
+# --------------------------------------------------
 
 from config import *
 from constants import *
@@ -36,6 +66,7 @@ from constants import *
 # --------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent
+
 map_path = BASE_DIR / "assets" / "maps" / "level1.json"
 
 print("LOADING MAP FROM:", map_path)
@@ -122,6 +153,18 @@ sensor_readings = sensor_array.update(
 
 
 # --------------------------------------------------
+# SENSOR QUEUE SETTINGS
+# --------------------------------------------------
+
+# Generate one complete sensor packet every 100 ms.
+# This produces 10 packets per second.
+
+SENSOR_PACKET_INTERVAL_MS = 100
+
+last_sensor_packet_time = 0
+
+
+# --------------------------------------------------
 # INITIALIZE OBSTACLE AVOIDANCE
 # --------------------------------------------------
 
@@ -155,7 +198,7 @@ navigation_interface.update_robot_state(
 status_panel_visible = True
 
 panel_width = 325
-panel_height = 400
+panel_height = 480
 
 right_margin = 5
 bottom_margin = 45
@@ -193,6 +236,7 @@ while running:
     for event in pygame.event.get():
 
         if event.type == pygame.QUIT:
+
             running = False
 
         # Hide / Show status panel
@@ -337,6 +381,41 @@ while running:
     )
 
     # ----------------------------------------------
+    # GENERATE AND SHARE SENSOR PACKET
+    # ----------------------------------------------
+
+    current_time = pygame.time.get_ticks()
+
+    if (
+        current_time - last_sensor_packet_time
+        >= SENSOR_PACKET_INTERVAL_MS
+    ):
+
+        # Convert current robot grid position
+        # into physical world coordinates (cm).
+
+        robot_world_x, robot_world_y = grid_to_world(
+            robot.y,
+            robot.x
+        )
+
+        # Generate five ultrasonic readings
+        # and the 8x8 ToF distance grid.
+
+        sensor_packet = build_sensor_json(
+            robot_world_x,
+            robot_world_y,
+            robot.angle,
+            map_data
+        )
+
+        # Push validated packet into shared FIFO queue.
+
+        push_sensor_packet(sensor_packet)
+
+        last_sensor_packet_time = current_time
+
+    # ----------------------------------------------
     # SHARE ROBOT STATE
     # ----------------------------------------------
 
@@ -367,11 +446,13 @@ while running:
             if turn_direction == "left":
 
                 print("Turning left!")
+
                 robot.turn_left()
 
             elif turn_direction == "right":
 
                 print("Turning right!")
+
                 robot.turn_right()
 
             elif turn_direction == "back":
@@ -517,10 +598,12 @@ while running:
     if status_panel_visible:
 
         font = pygame.font.SysFont(None, 21)
+
         title_font = pygame.font.SysFont(None, 29)
 
         # Actual front sensor reading
         front_reading = sensor_readings["front"]
+
         obstacle_status = front_reading["status"]
 
         # Robot heading
@@ -544,12 +627,15 @@ while running:
 
         # Movement status
         if robot.is_moving:
+
             movement_status = "Moving"
 
         elif robot.forward_held:
+
             movement_status = "Forward active"
 
         else:
+
             movement_status = "Idle"
 
         # Semi-transparent panel background
@@ -619,15 +705,19 @@ while running:
 
         # FRONT OBSTACLE STATUS
         if obstacle_status == "Clear":
+
             obstacle_color = (0, 220, 100)
 
         elif obstacle_status == "Wall detected":
+
             obstacle_color = (255, 70, 70)
 
         elif obstacle_status == "Rubble detected":
+
             obstacle_color = (255, 165, 0)
 
         else:
+
             obstacle_color = (160, 160, 160)
 
         obstacle_text = font.render(
@@ -657,28 +747,34 @@ while running:
 
         y += 27
 
-        # SENSOR READINGS
         sensor_names = {
-            "front": "Front",
-            "front_left": "Front-Left",
-            "front_right": "Front-Right"
+            "front": "Front (0°)",
+            "front_left": "Front-Left (45°)",
+            "front_right": "Front-Right (-45°)",
+            "left": "Left (90°)",
+            "right": "Right (-90°)"
         }
 
         for sensor_name, display_name in sensor_names.items():
 
             reading = sensor_readings[sensor_name]
+
             sensor_status = reading["status"]
 
             if sensor_status == "Clear":
+
                 color = (0, 220, 100)
 
             elif sensor_status == "Wall detected":
+
                 color = (255, 70, 70)
 
             elif sensor_status == "Rubble detected":
+
                 color = (255, 165, 0)
 
             else:
+
                 color = (160, 160, 160)
 
             # Detection type
@@ -714,6 +810,7 @@ while running:
     # ----------------------------------------------
 
     button_color = (45, 65, 85)
+
     button_border = (120, 180, 210)
 
     pygame.draw.rect(
