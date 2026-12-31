@@ -2,23 +2,43 @@
 from pathlib import Path
 import sys
 import pygame
+
+# Add project root to Python path
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from shared.blackboard import Blackboard
+from shared.coordinate_system import (
+    world_to_grid,
+    grid_to_world,
+    INITIAL_HEADING,
+    GRID_CENTER_X,
+    GRID_CENTER_Y
+)
+
 from simulation.visited_map import VisitedMap
 from simulation.navigation_interface import NavigationInterface
+from simulation.map_loader import MapLoader
+from simulation.obstacle_avoidance import ObstacleAvoidance
 
 from visualization.sensors import SensorArray
-from simulation.map_loader import MapLoader
-from config import *
-from constants import *
 from visualization.renderer import Renderer
 from visualization.camera import Camera
 from visualization.robot import Robot
 from visualization.isometric import grid_to_screen
-from simulation.obstacle_avoidance import ObstacleAvoidance
+
+from config import *
+from constants import *
 
 
-# Load map data
+# --------------------------------------------------
+# LOAD MAP
+# --------------------------------------------------
+
 BASE_DIR = Path(__file__).resolve().parent
 map_path = BASE_DIR / "assets" / "maps" / "level1.json"
+
+print("LOADING MAP FROM:", map_path)
 
 map_loader = MapLoader(map_path)
 map_data = map_loader.load_map()
@@ -29,7 +49,10 @@ print("Rows:", map_data["rows"])
 print("Columns:", map_data["cols"])
 
 
-# Initialize Pygame
+# --------------------------------------------------
+# INITIALIZE PYGAME
+# --------------------------------------------------
+
 pygame.init()
 
 screen = pygame.display.set_mode(
@@ -42,238 +65,444 @@ clock = pygame.time.Clock()
 
 renderer = Renderer(screen)
 
+
+# --------------------------------------------------
+# INITIALIZE CAMERA
+# --------------------------------------------------
+
 camera = Camera(
-    offset_x=600,
-    offset_y=100,
-    speed=400
+    screen_width=SCREEN_WIDTH,
+    screen_height=SCREEN_HEIGHT,
+    map_rows=map_data["rows"],
+    map_cols=map_data["cols"],
+    speed=600
 )
 
 
-# Initialize rescue robot
+# --------------------------------------------------
+# INITIALIZE RESCUE ROBOT
+# --------------------------------------------------
+
 robot_image_path = BASE_DIR / "assets" / "robot" / "robot.png"
 
 robot = Robot(
     robot_image_path,
-    grid_row=1,
-    grid_col=1
+    grid_row=GRID_CENTER_Y,
+    grid_col=GRID_CENTER_X
 )
-# Initialize visited tile tracking
+
+robot.rotate(int(INITIAL_HEADING))
+
+
+# --------------------------------------------------
+# INITIALIZE VISITED MAP
+# --------------------------------------------------
+
 visited_map = VisitedMap(
     map_data["rows"],
     map_data["cols"]
 )
 
-# Mark robot's starting position as visited
 visited_map.mark_visited(
     robot.grid_row,
     robot.grid_col
 )
 
 
-# Initialize three ultrasonic sensors
+# --------------------------------------------------
+# INITIALIZE SENSORS
+# --------------------------------------------------
+
 sensor_array = SensorArray(max_distance=4.0)
 
+sensor_readings = sensor_array.update(
+    robot,
+    map_data
+)
 
-# Initialize obstacle avoidance system
-obstacle_avoidance = ObstacleAvoidance(safe_distance=1.0)
-# Initialize navigation command interface
+
+# --------------------------------------------------
+# INITIALIZE OBSTACLE AVOIDANCE
+# --------------------------------------------------
+
+obstacle_avoidance = ObstacleAvoidance(
+    safe_distance=1.0
+)
+
+
+# --------------------------------------------------
+# INITIALIZE NAVIGATION INTERFACE
+# --------------------------------------------------
+
 navigation_interface = NavigationInterface()
 
-print("Starting position:", robot.grid_row, robot.grid_col)
+print(
+    "Starting position:",
+    robot.grid_row,
+    robot.grid_col
+)
 
-robot.rotate(0)
+navigation_interface.update_robot_state(
+    robot,
+    sensor_readings
+)
 
+
+# --------------------------------------------------
+# STATUS PANEL SETTINGS
+# --------------------------------------------------
+
+status_panel_visible = True
+
+panel_width = 325
+panel_height = 400
+
+right_margin = 5
+bottom_margin = 45
+
+panel = pygame.Rect(
+    SCREEN_WIDTH - panel_width - right_margin,
+    SCREEN_HEIGHT - panel_height - bottom_margin,
+    panel_width,
+    panel_height
+)
+
+# Hide / Show button
+toggle_button = pygame.Rect(
+    panel.right - 80,
+    panel.top - 32,
+    75,
+    27
+)
+
+
+# --------------------------------------------------
+# MAIN GAME LOOP
+# --------------------------------------------------
 
 running = True
 
-# Main game loop
 while running:
 
     dt = clock.tick(FPS) / 1000
 
-    # Handle events
+    # ----------------------------------------------
+    # HANDLE EVENTS
+    # ----------------------------------------------
+
     for event in pygame.event.get():
 
         if event.type == pygame.QUIT:
             running = False
 
+        # Hide / Show status panel
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+
+            if event.button == 1:
+
+                if toggle_button.collidepoint(event.pos):
+
+                    status_panel_visible = not status_panel_visible
+
+        # Mouse wheel camera zoom
+        elif event.type == pygame.MOUSEWHEEL:
+
+            if event.y > 0:
+
+                camera.zoom_at(
+                    pygame.mouse.get_pos(),
+                    1.1
+                )
+
+            elif event.y < 0:
+
+                camera.zoom_at(
+                    pygame.mouse.get_pos(),
+                    1 / 1.1
+                )
+
+        # Keyboard controls
         elif event.type == pygame.KEYDOWN:
 
             if event.key == pygame.K_i:
-                navigation_interface.submit_command("move_forward")
+
+                navigation_interface.submit_command(
+                    "move_forward"
+                )
 
             elif event.key == pygame.K_j:
-                navigation_interface.submit_command("turn_left")
+
+                navigation_interface.submit_command(
+                    "turn_left"
+                )
 
             elif event.key == pygame.K_l:
-                navigation_interface.submit_command("turn_right")
+
+                navigation_interface.submit_command(
+                    "turn_right"
+                )
 
             elif event.key == pygame.K_k:
-                navigation_interface.submit_command("stop")
+
+                navigation_interface.submit_command(
+                    "stop"
+                )
+
+            elif event.key == pygame.K_r:
+
+                navigation_interface.submit_command(
+                    "rescue"
+                )
 
             elif event.key == pygame.K_p:
-              print("\n--- ROBOT STATE ---")
-              print("Position:", navigation_interface.get_robot_position())
-              print("Direction:", navigation_interface.get_robot_direction())
-              print("Sensor Readings:", navigation_interface.get_sensor_readings())
-             
 
-    # Get keyboard input
+                print("\n--- ROBOT STATE ---")
+
+                print(
+                    "Position:",
+                    navigation_interface.get_robot_position()
+                )
+
+                print(
+                    "Direction:",
+                    navigation_interface.get_robot_direction()
+                )
+
+                print(
+                    "Sensor Readings:",
+                    navigation_interface.get_sensor_readings()
+                )
+
+    # ----------------------------------------------
+    # CAMERA MOVEMENT
+    # ----------------------------------------------
+
     keys = pygame.key.get_pressed()
 
-    # Camera movement using WASD
     camera.update(keys, dt)
 
-    # Update robot smooth movement
+    # ----------------------------------------------
+    # UPDATE ROBOT MOVEMENT
+    # ----------------------------------------------
+
     robot.update(dt)
 
-    # Receive stop command immediately, even while moving
-    command = None
+    # ----------------------------------------------
+    # PROCESS NAVIGATION COMMANDS
+    # ----------------------------------------------
 
     if not robot.is_moving:
+
         command = navigation_interface.get_next_command()
 
         if command == "stop":
+
             robot.forward_held = False
 
-        elif command and not robot.is_moving:
+        elif command == "move_forward":
 
-            if command == "move_forward":
-                robot.forward_held = True
+            robot.forward_held = True
 
-            elif command == "turn_left":
-                robot.turn_left()
+        elif command == "turn_left":
 
-            elif command == "turn_right":
-                robot.turn_right()
+            robot.turn_left()
 
-        # Record visited position
-        if not robot.is_moving:
-            visited_map.mark_visited(
-                robot.grid_row,
-                robot.grid_col
+        elif command == "turn_right":
+
+            robot.turn_right()
+
+        elif command == "rescue":
+
+            print(
+                "Rescue command received. "
+                "Waiting for dynamic Wi-Fi CSI detection integration."
             )
 
-        # Update ultrasonic sensors
-        sensor_readings = sensor_array.update(
-            robot,
-            map_data
-        )
+    # ----------------------------------------------
+    # UPDATE VISITED POSITION
+    # ----------------------------------------------
 
-        # Share robot position and sensor readings
-        navigation_interface.update_robot_state(
-            robot,
-            sensor_readings
-        )
+    visited_map.mark_visited(
+        robot.grid_row,
+        robot.grid_col
+    )
 
-        # Automatic obstacle avoidance
-        if robot.forward_held and not robot.is_moving:
+    # ----------------------------------------------
+    # UPDATE ULTRASONIC SENSORS
+    # ----------------------------------------------
 
-            if obstacle_avoidance.should_stop(sensor_readings):
+    sensor_readings = sensor_array.update(
+        robot,
+        map_data
+    )
 
-                print("Obstacle detected!")
+    # ----------------------------------------------
+    # SHARE ROBOT STATE
+    # ----------------------------------------------
 
-                robot.forward_hHeld = False
+    navigation_interface.update_robot_state(
+        robot,
+        sensor_readings
+    )
 
-                turn_direction = obstacle_avoidance.choose_turn(
-                    sensor_readings
-                )
+    # ----------------------------------------------
+    # AUTOMATIC OBSTACLE AVOIDANCE
+    # ----------------------------------------------
 
-                if turn_direction == "left":
-                    print("Turning left!")
-                    robot.turn_right()
+    if robot.forward_held and not robot.is_moving:
 
-                elif turn_direction == "right":
-                    print("Turning right!")
-                    robot.turn_left()
+        if obstacle_avoidance.should_stop(sensor_readings):
 
-                elif turn_direction == "back":
+            print(
+                "Obstacle detected:",
+                sensor_readings["front"]["status"]
+            )
 
-                    if obstacle_avoidance.is_rear_clear(
-                        robot,
-                        map_data
-                    ):
-                        print("Turning around!")
-                        robot.rotate(robot.angle + 180)
+            robot.forward_held = False
 
-                    else:
-                        print("All directions blocked!")
+            turn_direction = obstacle_avoidance.choose_turn(
+                sensor_readings
+            )
 
-            else:
-                robot.move_forward(map_data)
+            if turn_direction == "left":
 
-    # Clear previous frame to prevent map ghosting
-    screen.fill((0, 0, 0))
+                print("Turning left!")
+                robot.turn_left()
 
-    # Draw floor tiles and visited tiles
+            elif turn_direction == "right":
+
+                print("Turning right!")
+                robot.turn_right()
+
+            elif turn_direction == "back":
+
+                if obstacle_avoidance.is_rear_clear(
+                    robot,
+                    map_data
+                ):
+
+                    print("Turning around!")
+
+                    robot.rotate(
+                        robot.angle + 180
+                    )
+
+                else:
+
+                    print("All directions blocked!")
+
+        else:
+
+            robot.move_forward(map_data)
+
+    # ----------------------------------------------
+    # CLEAR SCREEN
+    # ----------------------------------------------
+
+    screen.fill(BACKGROUND_COLOR)
+
+    # ----------------------------------------------
+    # DRAW FLOOR AND VISITED TILES
+    # ----------------------------------------------
+
     for row in range(map_data["rows"]):
+
         for col in range(map_data["cols"]):
 
             if visited_map.is_visited(row, col):
-                renderer.draw_visited_tile(row, col, camera)
-            else:
-                renderer.draw_tile(row, col, camera)
 
-    # Prepare objects for depth sorting
+                renderer.draw_visited_tile(
+                    row,
+                    col,
+                    camera
+                )
+
+            else:
+
+                renderer.draw_tile(
+                    row,
+                    col,
+                    camera
+                )
+
+    # ----------------------------------------------
+    # PREPARE OBJECTS FOR DEPTH SORTING
+    # ----------------------------------------------
+
     render_items = []
 
+    # Add walls and earthquake rubble
     for row in range(map_data["rows"]):
+
         for col in range(map_data["cols"]):
 
             tile_type = map_data["tiles"][row][col]
 
             if tile_type == TILE_WALL:
+
                 render_items.append(
                     (row + col, "wall", row, col)
                 )
 
-            elif tile_type == TILE_OBSTACLE:
+            elif tile_type == TILE_RUBBLE:
+
                 render_items.append(
-                    (row + col, "obstacle", row, col)
+                    (row + col, "rubble", row, col)
                 )
 
-    # Add fires to depth sorting
-    for fire in map_data.get("fires", []):
-
-     if fire.get("active", True):
-        render_items.append(
-            (fire["row"] + fire["col"], "fire",
-             fire["row"], fire["col"])
-        )  
-    # Add victims to depth sorting
-    for victim in map_data.get("victims", []):
-
-     if not victim.get("rescued", False):
-        render_items.append(
-            (victim["row"] + victim["col"], "victim",
-             victim["row"], victim["col"])
-        )              
-
-    # Add robot to depth sorting
+    # Add robot
     render_items.append(
-        (robot.x + robot.y, "robot", None, None)
+        (
+            robot.x + robot.y,
+            "robot",
+            None,
+            None
+        )
     )
 
-    # Sort objects from back to front
-    render_items.sort(key=lambda item: item[0])
+    # ----------------------------------------------
+    # SORT OBJECTS BACK TO FRONT
+    # ----------------------------------------------
 
-    # Draw objects in sorted order
+    render_items.sort(
+        key=lambda item: item[0]
+    )
+
+    # ----------------------------------------------
+    # DRAW WORLD OBJECTS
+    # ----------------------------------------------
+
     for depth, item_type, row, col in render_items:
 
         if item_type == "wall":
-            renderer.draw_wall(row, col, camera)
 
-        elif item_type == "obstacle":
-            renderer.draw_obstacle(row, col, camera)
+            renderer.draw_wall(
+                row,
+                col,
+                camera,
+                map_data["tiles"]
+            )
+
+        elif item_type == "rubble":
+
+            renderer.draw_rubble(
+                row,
+                col,
+                camera
+            )
 
         elif item_type == "robot":
-            robot.draw(screen, camera, grid_to_screen)
-        elif item_type == "fire":
-         renderer.draw_fire(row, col, camera)  
-        elif item_type == "victim":
-         renderer.draw_victim(row, col, camera)  
 
-    # Draw ultrasonic sensor rays
+            robot.draw(
+                screen,
+                camera,
+                grid_to_screen
+            )
+
+    # ----------------------------------------------
+    # DRAW ULTRASONIC SENSOR RAYS
+    # ----------------------------------------------
+
     sensor_array.draw(
         screen,
         robot,
@@ -281,206 +510,258 @@ while running:
         grid_to_screen
     )
 
-    # Robot direction and obstacle detection panel
-    font = pygame.font.SysFont(None, 26)
+    # ----------------------------------------------
+    # ROBOT STATUS PANEL
+    # ----------------------------------------------
 
-    # Get robot facing direction
-    directions = {
-        0: ("Front", (1, 0)),
-        90: ("Left", (0, -1)),
-        180: ("Back", (-1, 0)),
-        270: ("Right", (0, 1))
-    }
+    if status_panel_visible:
 
-    direction_name, (row_change, col_change) = directions[robot.angle]
+        font = pygame.font.SysFont(None, 21)
+        title_font = pygame.font.SysFont(None, 29)
 
-    # Calculate tile in front of robot
-    front_row = robot.grid_row + row_change
-    front_col = robot.grid_col + col_change
+        # Actual front sensor reading
+        front_reading = sensor_readings["front"]
+        obstacle_status = front_reading["status"]
 
-    # Detect what is in front
-    if not (
-        0 <= front_row < map_data["rows"]
-        and 0 <= front_col < map_data["cols"]
-    ):
+        # Robot heading
+        directions = {
+            0: "Front (+X)",
+            90: "Left (+Y)",
+            180: "Back (-X)",
+            270: "Right (-Y)"
+        }
 
-        obstacle_status = "Outside map"
+        direction_name = directions[robot.angle]
 
-    else:
+        # Physical position relative to starting point
+        robot_x_cm = (
+            robot.x - GRID_CENTER_X
+        ) * CELL_SIZE_CM
 
-        front_tile = map_data["tiles"][front_row][front_col]
+        robot_y_cm = (
+            GRID_CENTER_Y - robot.y
+        ) * CELL_SIZE_CM
 
-        if front_tile == TILE_WALL:
-            obstacle_status = "Wall detected"
+        # Movement status
+        if robot.is_moving:
+            movement_status = "Moving"
 
-        elif front_tile == TILE_OBSTACLE:
-            obstacle_status = "Obstacle detected"
-
-        else:
-            obstacle_status = "Path clear"
-
-    # Draw status panel
-    panel = pygame.Rect(
-        SCREEN_WIDTH - 270,
-        60,
-        250,
-        215
-    )
-
-    pygame.draw.rect(
-        screen,
-        (35, 40, 50),
-        panel,
-        border_radius=10
-    )
-
-    pygame.draw.rect(
-        screen,
-        (180, 180, 180),
-        panel,
-        2,
-        border_radius=10
-    )
-
-    # Panel title
-    title = font.render(
-        "ROBOT STATUS",
-        True,
-        (255, 255, 255)
-    )
-
-    screen.blit(
-        title,
-        (panel.x + 15, panel.y + 10)
-    )
-
-    # Ultrasonic sensor readings
-    sensor_names = {
-        "front": "Front",
-        "front_left": "Front-Left",
-        "front_right": "Front-Right"
-    }
-
-    sensor_y = panel.y + 130
-
-    for sensor_name, display_name in sensor_names.items():
-
-        reading = sensor_readings[sensor_name]
-
-        if reading["status"] == "Clear":
-            color = (50, 220, 100)
-
-        elif reading["status"] == "Outside map":
-            color = (150, 150, 150)
+        elif robot.forward_held:
+            movement_status = "Forward active"
 
         else:
-            color = (255, 70, 70)
+            movement_status = "Idle"
 
-        sensor_text = font.render(
-            f"{display_name}: {reading['distance']:.1f} tiles",
-            True,
-            color
+        # Semi-transparent panel background
+        panel_surface = pygame.Surface(
+            (panel.width, panel.height),
+            pygame.SRCALPHA
+        )
+
+        pygame.draw.rect(
+            panel_surface,
+            (25, 30, 40, 145),
+            panel_surface.get_rect(),
+            border_radius=10
+        )
+
+        pygame.draw.rect(
+            panel_surface,
+            (120, 160, 190, 200),
+            panel_surface.get_rect(),
+            2,
+            border_radius=10
         )
 
         screen.blit(
-            sensor_text,
-            (panel.x + 15, sensor_y)
+            panel_surface,
+            panel.topleft
         )
 
-        sensor_y += 25
+        # PANEL TITLE
+        title = title_font.render(
+            "ROBOT STATUS",
+            True,
+            (255, 255, 255)
+        )
 
-    # Direction
-    direction_text = font.render(
-        f"Facing: {direction_name}",
-        True,
-        (100, 220, 255)
-    )
+        screen.blit(
+            title,
+            (panel.x + 15, panel.y + 12)
+        )
 
-    screen.blit(
-        direction_text,
-        (panel.x + 15, panel.y + 40)
-    )
+        # ROBOT INFORMATION
+        status_lines = [
+            f"Heading: {robot.angle} degrees",
+            f"Facing: {direction_name}",
+            f"Grid: ({robot.grid_row}, {robot.grid_col})",
+            f"World X: {robot_x_cm:.1f} cm",
+            f"World Y: {robot_y_cm:.1f} cm",
+            f"Movement: {movement_status}"
+        ]
 
-    # Visual direction arrow
-    arrow_positions = {
-        0: "DOWN",
-        90: "LEFT",
-        180: "UP",
-        270: "RIGHT"
-    }
+        y = panel.y + 48
 
-    arrow_symbols = {
-        "DOWN": "v",
-        "LEFT": "<",
-        "UP": "^",
-        "RIGHT": ">"
-    }
+        for line in status_lines:
 
-    arrow_font = pygame.font.SysFont(None, 42)
+            text = font.render(
+                line,
+                True,
+                (215, 225, 235)
+            )
 
-    arrow_text = arrow_font.render(
-        arrow_symbols[arrow_positions[robot.angle]],
-        True,
-        (100, 220, 255)
-    )
+            screen.blit(
+                text,
+                (panel.x + 15, y)
+            )
 
-    screen.blit(
-        arrow_text,
-        (panel.right - 45, panel.y + 32)
-    )
+            y += 23
 
-    # Obstacle detection indicator
-    if obstacle_status == "Path clear":
-        indicator_color = (50, 220, 100)
+        # FRONT OBSTACLE STATUS
+        if obstacle_status == "Clear":
+            obstacle_color = (0, 220, 100)
 
-    elif obstacle_status == "Outside map":
-        indicator_color = (150, 150, 150)
+        elif obstacle_status == "Wall detected":
+            obstacle_color = (255, 70, 70)
 
-    else:
-        indicator_color = (255, 70, 70)
+        elif obstacle_status == "Rubble detected":
+            obstacle_color = (255, 165, 0)
 
-    # Draw detection light
-    pygame.draw.circle(
+        else:
+            obstacle_color = (160, 160, 160)
+
+        obstacle_text = font.render(
+            f"Front: {obstacle_status}",
+            True,
+            obstacle_color
+        )
+
+        screen.blit(
+            obstacle_text,
+            (panel.x + 15, y + 3)
+        )
+
+        y += 32
+
+        # SENSOR SECTION TITLE
+        sensor_title = font.render(
+            "ULTRASONIC SENSOR READINGS",
+            True,
+            (100, 220, 255)
+        )
+
+        screen.blit(
+            sensor_title,
+            (panel.x + 15, y)
+        )
+
+        y += 27
+
+        # SENSOR READINGS
+        sensor_names = {
+            "front": "Front",
+            "front_left": "Front-Left",
+            "front_right": "Front-Right"
+        }
+
+        for sensor_name, display_name in sensor_names.items():
+
+            reading = sensor_readings[sensor_name]
+            sensor_status = reading["status"]
+
+            if sensor_status == "Clear":
+                color = (0, 220, 100)
+
+            elif sensor_status == "Wall detected":
+                color = (255, 70, 70)
+
+            elif sensor_status == "Rubble detected":
+                color = (255, 165, 0)
+
+            else:
+                color = (160, 160, 160)
+
+            # Detection type
+            sensor_text = font.render(
+                f"{display_name}: {sensor_status}",
+                True,
+                color
+            )
+
+            screen.blit(
+                sensor_text,
+                (panel.x + 15, y)
+            )
+
+            y += 18
+
+            # Detection distance
+            distance_text = font.render(
+                f"Distance: {reading['distance']:.1f} tiles",
+                True,
+                (195, 205, 215)
+            )
+
+            screen.blit(
+                distance_text,
+                (panel.x + 30, y)
+            )
+
+            y += 25
+
+    # ----------------------------------------------
+    # HIDE / SHOW BUTTON
+    # ----------------------------------------------
+
+    button_color = (45, 65, 85)
+    button_border = (120, 180, 210)
+
+    pygame.draw.rect(
         screen,
-        indicator_color,
-        (panel.right - 30, panel.y + 85),
-        9
+        button_color,
+        toggle_button,
+        border_radius=6
     )
 
-    # Draw obstacle information
-    obstacle_text = font.render(
-        obstacle_status,
-        True,
-        indicator_color
+    pygame.draw.rect(
+        screen,
+        button_border,
+        toggle_button,
+        1,
+        border_radius=6
     )
 
-    screen.blit(
-        obstacle_text,
-        (panel.x + 15, panel.y + 75)
+    button_font = pygame.font.SysFont(None, 21)
+
+    button_text = (
+        "Hide" if status_panel_visible else "Show"
     )
 
-    # Robot grid position
-    position_text = font.render(
-        f"Position: ({robot.grid_row}, {robot.grid_col})",
+    button_surface = button_font.render(
+        button_text,
         True,
         (255, 255, 255)
     )
 
-    screen.blit(
-        position_text,
-        (panel.x + 15, panel.y + 100)
+    button_rect = button_surface.get_rect(
+        center=toggle_button.center
     )
 
-    # print(
-    #     "Visited tiles:",
-    #     visited_map.get_visited_count(),
-    #     "| Unvisited tiles:",
-    #     visited_map.get_unvisited_count()
-    # )
+    screen.blit(
+        button_surface,
+        button_rect
+    )
 
-    # Update display
+    # ----------------------------------------------
+    # UPDATE DISPLAY
+    # ----------------------------------------------
+
     pygame.display.flip()
 
+
+# --------------------------------------------------
+# EXIT
+# --------------------------------------------------
 
 pygame.quit()
 sys.exit()

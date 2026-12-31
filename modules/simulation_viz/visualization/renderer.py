@@ -1,231 +1,270 @@
 
-import pygame
 from pathlib import Path
+import pygame
 
-from constants import TILE_WIDTH, TILE_HEIGHT
+from constants import TILE_WIDTH, TILE_HEIGHT, TILE_WALL
 from visualization.isometric import grid_to_screen
 
 
 class Renderer:
 
     def __init__(self, screen):
+
         self.screen = screen
 
-        # Load fire sprite
-        base_dir = Path(__file__).resolve().parent.parent
-        fire_path = base_dir / "assets" / "fire" / "fire.png"
-        self.fire_image = pygame.image.load(
-            str(fire_path)
+        # Asset directories
+        base_dir = Path(__file__).resolve().parents[1]
+
+        wall_dir = base_dir / "assets" / "walls"
+        rubble_dir = base_dir / "assets" / "rubble"
+
+        # ------------------------------------------
+        # LOAD ONE CRACKED WALL IMAGE
+        # ------------------------------------------
+
+        self.wall_image = pygame.image.load(
+            str(wall_dir / "cracked_wall.png")
         ).convert_alpha()
 
-        # Resize fire sprite
-        self.fire_image = pygame.transform.smoothscale(
-            self.fire_image,
-            (48, 64)
+        # Create opposite-facing version
+        self.wall_image_flipped = pygame.transform.flip(
+            self.wall_image,
+            True,
+            False
         )
-        # Load victim sprite
-        victim_path = base_dir / "assets" / "victims" / "victim.png"
 
-        self.victim_image = pygame.image.load(
-            str(victim_path)
-        ).convert_alpha()
+        # ------------------------------------------
+        # LOAD RUBBLE IMAGES
+        # ------------------------------------------
 
-        # Resize victim sprite
-        self.victim_image = pygame.transform.smoothscale(
-            self.victim_image,
-            (48, 56)
+        rubble_files = [
+            "rubble_bricks.png",
+            "rubble_concrete_slab.png",
+            "rubble_large_rebar.png",
+            "rubble_medium.png",
+            "rubble_small.png"
+        ]
+
+        self.rubble_images = {
+            name: pygame.image.load(
+                str(rubble_dir / name)
+            ).convert_alpha()
+            for name in rubble_files
+        }
+
+        # Cache scaled images for performance
+        self.scaled_cache = {}
+
+        print("Cracked wall asset loaded!")
+        print("Rubble assets loaded:", len(self.rubble_images))
+
+    # ----------------------------------------------
+    # GET SCALED IMAGE FROM CACHE
+    # ----------------------------------------------
+
+    def get_scaled_image(
+        self,
+        image,
+        name,
+        camera,
+        width,
+        height
+    ):
+
+        zoom_key = round(camera.zoom, 3)
+
+        cache_key = (
+            name,
+            zoom_key,
+            width,
+            height
         )
+
+        if cache_key not in self.scaled_cache:
+
+            scaled_width = max(
+                1,
+                camera.scale(width)
+            )
+
+            scaled_height = max(
+                1,
+                camera.scale(height)
+            )
+
+            self.scaled_cache[cache_key] = (
+                pygame.transform.smoothscale(
+                    image,
+                    (scaled_width, scaled_height)
+                )
+            )
+
+        return self.scaled_cache[cache_key]
+
+    # ----------------------------------------------
+    # DRAW FLOOR TILE
+    # ----------------------------------------------
 
     def draw_tile(self, row, col, camera):
 
-        # Convert grid coordinates to world coordinates
         x, y = grid_to_screen(row, col)
-
-        # Apply camera position
         x, y = camera.apply(x, y)
 
-        # Define diamond corners
+        half_width = camera.scale(TILE_WIDTH // 2)
+        half_height = camera.scale(TILE_HEIGHT // 2)
+
         points = [
             (x, y),
-            (x + TILE_WIDTH // 2, y + TILE_HEIGHT // 2),
-            (x, y + TILE_HEIGHT),
-            (x - TILE_WIDTH // 2, y + TILE_HEIGHT // 2)
+            (x + half_width, y + half_height),
+            (x, y + half_height * 2),
+            (x - half_width, y + half_height)
         ]
 
-        # Draw tile
+        # Concrete-grey floor
         pygame.draw.polygon(
             self.screen,
-            (120, 170, 120),
+            (135, 135, 130),
             points
         )
 
-        # Draw outline
+        # Tile border
         pygame.draw.polygon(
             self.screen,
-            (40, 40, 40),
+            (75, 75, 72),
             points,
-            2
+            max(1, camera.scale(1))
         )
+
+    # ----------------------------------------------
+    # DRAW VISITED TILE
+    # ----------------------------------------------
 
     def draw_visited_tile(self, row, col, camera):
 
-        # Convert grid coordinates to screen coordinates
         x, y = grid_to_screen(row, col)
-
-        # Apply camera position
         x, y = camera.apply(x, y)
 
-        # Define diamond corners
+        half_width = camera.scale(TILE_WIDTH // 2)
+        half_height = camera.scale(TILE_HEIGHT // 2)
+
         points = [
             (x, y),
-            (x + TILE_WIDTH // 2, y + TILE_HEIGHT // 2),
-            (x, y + TILE_HEIGHT),
-            (x - TILE_WIDTH // 2, y + TILE_HEIGHT // 2)
+            (x + half_width, y + half_height),
+            (x, y + half_height * 2),
+            (x - half_width, y + half_height)
         ]
 
-        # Draw visited tile in blue
+        # Blue visited area
         pygame.draw.polygon(
             self.screen,
-            (70, 150, 220),
+            (70, 135, 175),
             points
         )
 
-        # Draw outline
         pygame.draw.polygon(
             self.screen,
-            (40, 40, 40),
+            (75, 75, 72),
             points,
-            2
-        )    
-
-    def draw_wall(self, row, col, camera):
-
-        # Get isometric screen coordinates
-        x, y = grid_to_screen(row, col)
-        x, y = camera.apply(x, y)
-
-        # Wall dimensions
-        wall_height = 32
-
-        half_width = TILE_WIDTH // 2
-        half_height = TILE_HEIGHT // 2
-
-        # Bottom diamond corners
-        right = (x + half_width, y + half_height)
-        bottom = (x, y + TILE_HEIGHT)
-        left = (x - half_width, y + half_height)
-
-        # Top diamond corners
-        top_up = (x, y - wall_height)
-        right_up = (x + half_width, y + half_height - wall_height)
-        bottom_up = (x, y + TILE_HEIGHT - wall_height)
-        left_up = (x - half_width, y + half_height - wall_height)
-
-        # Left visible face
-        pygame.draw.polygon(
-            self.screen,
-            (105, 110, 120),
-            [left, bottom, bottom_up, left_up]
+            max(1, camera.scale(1))
         )
 
-        # Right visible face
-        pygame.draw.polygon(
-            self.screen,
-            (75, 80, 90),
-            [bottom, right, right_up, bottom_up]
+    # ----------------------------------------------
+    # DRAW CRACKED WALL
+    # ----------------------------------------------
+
+    def draw_wall(self, row, col, camera, tiles=None):
+
+        use_flipped = False
+
+        if tiles is not None:
+
+            rows = len(tiles)
+            cols = len(tiles[0])
+
+            # Check walls in the column direction
+            horizontal_wall = (
+                col > 0 and tiles[row][col - 1] == TILE_WALL
+            ) or (
+                col < cols - 1
+                and tiles[row][col + 1] == TILE_WALL
+            )
+
+            # Check walls in the row direction
+            vertical_wall = (
+                row > 0 and tiles[row - 1][col] == TILE_WALL
+            ) or (
+                row < rows - 1
+                and tiles[row + 1][col] == TILE_WALL
+            )
+
+            # Use opposite-facing sprite when the
+            # wall continues along the row direction.
+            if vertical_wall and not horizontal_wall:
+                use_flipped = True
+
+        if use_flipped:
+
+            image = self.wall_image_flipped
+            image_name = "cracked_wall_flipped"
+
+        else:
+
+            image = self.wall_image
+            image_name = "cracked_wall"
+
+        sprite = self.get_scaled_image(
+            image,
+            image_name,
+            camera,
+            64,
+            88
         )
 
-        # Top face
-        pygame.draw.polygon(
-            self.screen,
-            (155, 160, 170),
-            [top_up, right_up, bottom_up, left_up]
-        )
-
-        # Draw outlines
-        pygame.draw.polygon(
-            self.screen,
-            (35, 35, 40),
-            [left, bottom, right, right_up, top_up, left_up],
-            2
-        )
-
-    def draw_obstacle(self, row, col, camera):
-
-        # Get isometric screen coordinates
-        x, y = grid_to_screen(row, col)
-        x, y = camera.apply(x, y)
-
-        obstacle_height = 16
-
-        half_width = TILE_WIDTH // 2
-        half_height =TILE_HEIGHT // 2
-
-        # Bottom diamond corners
-        left = (x - half_width, y + half_height)
-        bottom = (x, y + TILE_HEIGHT)
-        right = (x + half_width, y + half_height)
-
-        # Raised corners
-        left_up = (left[0], left[1] - obstacle_height)
-        bottom_up = (bottom[0], bottom[1] - obstacle_height)
-        right_up = (right[0], right[1] - obstacle_height)
-        top_up = (x, y - obstacle_height)
-
-        # Left face
-        pygame.draw.polygon(
-            self.screen,
-            (180, 100, 50),
-            [left, bottom, bottom_up, left_up]
-        )
-
-        # Right face
-        pygame.draw.polygon(
-            self.screen,
-            (140, 70, 35),
-            [bottom, right, right_up, bottom_up]
-        )
-
-        # Top face
-        pygame.draw.polygon(
-            self.screen,
-            (230, 150, 80),
-            [top_up, right_up, bottom_up, left_up]
-        )
-    def draw_fire(self, row, col, camera):
-
-        # Convert grid position to isometric coordinates
         x, y = grid_to_screen(row, col)
 
-        # Apply camera position
-        x, y = camera.apply(x, y)
-
-        # Position fire on the center of the tile
-        fire_rect = self.fire_image.get_rect()
-
-        fire_rect.midbottom = (
+        # Anchor sprite at the floor tile
+        anchor_x, anchor_y = camera.apply(
             x,
             y + TILE_HEIGHT
         )
 
-        # Draw fire
-        self.screen.blit(self.fire_image, fire_rect)
+        rect = sprite.get_rect(
+            midbottom=(anchor_x, anchor_y)
+        )
 
-    def draw_victim(self, row, col, camera):
+        self.screen.blit(sprite, rect)
 
-        # Convert grid position to isometric coordinates
+    # ----------------------------------------------
+    # DRAW EARTHQUAKE RUBBLE
+    # ----------------------------------------------
+
+    def draw_rubble(self, row, col, camera):
+
+        rubble_names = list(self.rubble_images.keys())
+
+        # Deterministic variation for each rubble tile
+        index = (row * 5 + col * 11) % len(rubble_names)
+
+        name = rubble_names[index]
+        image = self.rubble_images[name]
+
+        sprite = self.get_scaled_image(
+            image,
+            name,
+            camera,
+            76,
+            64
+        )
+
         x, y = grid_to_screen(row, col)
 
-        # Apply camera position
-        x, y = camera.apply(x, y)
-
-        # Position victim on the tile
-        victim_rect = self.victim_image.get_rect()
-
-        victim_rect.midbottom = (
+        anchor_x, anchor_y = camera.apply(
             x,
             y + TILE_HEIGHT
         )
 
-        # Draw victim
-        self.screen.blit(self.victim_image, victim_rect)
+        rect = sprite.get_rect(
+            midbottom=(anchor_x, anchor_y)
+        )
+
+        self.screen.blit(sprite, rect)

@@ -1,4 +1,7 @@
 
+from constants import TILE_WALL, TILE_RUBBLE
+
+
 class ObstacleAvoidance:
 
     def __init__(self, safe_distance=1.0):
@@ -14,7 +17,7 @@ class ObstacleAvoidance:
         if front_status == "Outside map":
             return True
 
-        if front_status in ("Wall detected", "Obstacle detected"):
+        if front_status in ("Wall detected", "Rubble detected"):
             if front_distance <= self.safe_distance:
                 return True
 
@@ -31,7 +34,7 @@ class ObstacleAvoidance:
         left_safe = (
             left_reading["status"] == "Clear"
             or (
-                left_reading["status"] not in ("Outside map",)
+                left_reading["status"] != "Outside map"
                 and left_distance > self.safe_distance
             )
         )
@@ -39,16 +42,14 @@ class ObstacleAvoidance:
         right_safe = (
             right_reading["status"] == "Clear"
             or (
-                right_reading["status"] not in ("Outside map",)
+                right_reading["status"] != "Outside map"
                 and right_distance > self.safe_distance
             )
         )
 
         if left_safe and right_safe:
-
             if left_distance >= right_distance:
                 return "left"
-
             return "right"
 
         elif left_safe:
@@ -62,10 +63,10 @@ class ObstacleAvoidance:
     def is_rear_clear(self, robot, map_data):
 
         directions = {
-            0: (-1, 0),
-            90: (0, 1),
-            180: (1, 0),
-            270: (0, -1)
+            0: (0, -1),
+            90: (1, 0),
+            180: (0, 1),
+            270: (-1, 0)
         }
 
         row_change, col_change = directions[robot.angle]
@@ -81,4 +82,4 @@ class ObstacleAvoidance:
 
         rear_tile = map_data["tiles"][rear_row][rear_col]
 
-        return rear_tile not in (1, 2)
+        return rear_tile not in (TILE_WALL, TILE_RUBBLE)

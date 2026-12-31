@@ -12,7 +12,9 @@ class NavigationInterface:
             "move_forward",
             "turn_left",
             "turn_right",
-            "stop"
+            "stop",
+            "rescue",
+             "extinguish"
         ]
 
         if command not in valid_commands:

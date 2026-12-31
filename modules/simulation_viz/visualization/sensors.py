@@ -1,37 +1,36 @@
+
 import pygame
 import math
-from constants import TILE_WALL, TILE_OBSTACLE
 
-
-from constants import TILE_WALL, TILE_OBSTACLE
+from constants import TILE_WALL, TILE_RUBBLE
 
 
 class SensorArray:
 
     def __init__(self, max_distance=4.0):
-
-        # Maximum sensor detection range in tiles
         self.max_distance = max_distance
-
-        # Store sensor readings
         self.readings = {}
 
-    # Calculate the three sensor directions
+    # Heading follows the shared coordinate system:
+    # 0 = +X (forward)
+    # 90 = +Y (left)
+    # 180 = -X (back)
+    # 270 = -Y (right)
     def get_sensor_directions(self, angle):
 
         directions = {
-            0: (1, 0),
-            90: (0, -1),
-            180: (-1, 0),
-            270: (0, 1)
+            0: (0, 1),
+            90: (-1, 0),
+            180: (0, -1),
+            270: (1, 0)
         }
 
+        angle = angle % 360
         front = directions[angle]
 
-        left = directions[(angle - 90) % 360]
-        right = directions[(angle + 90) % 360]
+        left = directions[(angle + 90) % 360]
+        right = directions[(angle - 90) % 360]
 
-        # Normalize diagonal directions
         front_left = (
             (front[0] + left[0]) / math.sqrt(2),
             (front[1] + left[1]) / math.sqrt(2)
@@ -48,12 +47,10 @@ class SensorArray:
             "front_right": front_right
         }
 
-    # Simulate one ultrasonic sensor
     def cast_sensor(self, robot, map_data, direction):
 
         row_direction, col_direction = direction
 
-        # Check the path in small increments
         for step in range(1, int(self.max_distance * 10) + 1):
 
             distance = step / 10
@@ -61,16 +58,13 @@ class SensorArray:
             row = robot.grid_row + row_direction * distance
             col = robot.grid_col + col_direction * distance
 
-            # Find the nearest grid tile
             check_row = math.floor(row + 0.5)
             check_col = math.floor(col + 0.5)
 
-            # Check map boundaries
             if not (
                 0 <= check_row < map_data["rows"]
                 and 0 <= check_col < map_data["cols"]
             ):
-
                 return {
                     "status": "Outside map",
                     "distance": distance,
@@ -78,11 +72,9 @@ class SensorArray:
                     "col": check_col
                 }
 
-            # Get tile type
             tile_type = map_data["tiles"][check_row][check_col]
 
             if tile_type == TILE_WALL:
-
                 return {
                     "status": "Wall detected",
                     "distance": distance,
@@ -90,16 +82,14 @@ class SensorArray:
                     "col": check_col
                 }
 
-            elif tile_type == TILE_OBSTACLE:
-
+            elif tile_type == TILE_RUBBLE:
                 return {
-                    "status": "Obstacle detected",
+                    "status": "Rubble detected",
                     "distance": distance,
                     "row": check_row,
                     "col": check_col
                 }
 
-        # Nothing detected within range
         return {
             "status": "Clear",
             "distance": self.max_distance,
@@ -107,15 +97,11 @@ class SensorArray:
             "col": None
         }
 
-    # Update all three sensors
     def update(self, robot, map_data):
 
-        sensor_directions = self.get_sensor_directions(
-            robot.angle
-        )
+        sensor_directions = self.get_sensor_directions(robot.angle)
 
         for sensor_name, direction in sensor_directions.items():
-
             self.readings[sensor_name] = self.cast_sensor(
                 robot,
                 map_data,
@@ -123,45 +109,46 @@ class SensorArray:
             )
 
         return self.readings
+
     def draw(self, screen, robot, camera, grid_to_screen):
-     sensor_directions = self.get_sensor_directions(robot.angle)
 
-     for sensor_name, direction in sensor_directions.items():
+        sensor_directions = self.get_sensor_directions(robot.angle)
 
-        reading = self.readings[sensor_name]
+        for sensor_name, direction in sensor_directions.items():
 
-        # Calculate sensor endpoint
-        end_row = robot.grid_row + direction[0] * reading["distance"]
-        end_col = robot.grid_col + direction[1] * reading["distance"]
+            reading = self.readings.get(sensor_name)
 
-        # Convert grid coordinates to screen coordinates
-        start_x, start_y = grid_to_screen(
-            robot.grid_row,
-            robot.grid_col
-        )
+            if reading is None:
+                continue
 
-        end_x, end_y = grid_to_screen(
-            end_row,
-            end_col
-        )
+            end_row = robot.y + direction[0] * reading["distance"]
+            end_col = robot.x + direction[1] * reading["distance"]
 
-        # Apply camera movement
-        start_x, start_y = camera.apply(start_x, start_y)
-        end_x, end_y = camera.apply(end_x, end_y)
+            start_x, start_y = grid_to_screen(robot.y, robot.x)
+            end_x, end_y = grid_to_screen(end_row, end_col)
 
-        # Choose ray color
-        if reading["status"] == "Clear":
-            color = (0, 255, 0)
-        elif reading["status"] == "Outside map":
-            color = (150, 150, 150)
-        else:
-            color = (255, 0, 0)
+            start_x, start_y = camera.apply(start_x, start_y)
+            end_x, end_y = camera.apply(end_x, end_y)
 
-        # Draw sensor ray
-        pygame.draw.line(
-            screen,
-            color,
-            (int(start_x), int(start_y)),
-            (int(end_x), int(end_y)),
-            2
-        )
+            if reading["status"] == "Clear":
+                color = (0, 220, 100)       # Green: clear path
+
+            elif reading["status"] == "Wall detected":
+                color = (255, 50, 50)      # Red: wall
+
+            elif reading["status"] == "Rubble detected":
+                color = (255, 165, 0)      # Orange: earthquake rubble
+
+            elif reading["status"] == "Outside map":
+                color = (150, 150, 150)    # Grey: outside map
+
+            else:
+                color = (255, 255, 255)
+
+            pygame.draw.line(
+                screen,
+                color,
+                (start_x, start_y),
+                (end_x, end_y),
+                max(1, camera.scale(2))
+            )
