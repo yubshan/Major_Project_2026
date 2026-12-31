@@ -197,7 +197,7 @@ navigation_interface.update_robot_state(
 
 status_panel_visible = True
 
-panel_width = 325
+panel_width = min(540, SCREEN_WIDTH - 20)
 panel_height = 480
 
 right_margin = 5
@@ -804,6 +804,117 @@ while running:
             )
 
             y += 25
+
+        # ------------------------------------------
+        # 8x8 TOF SENSOR HEATMAP
+        # ------------------------------------------
+
+        heatmap_title_font = pygame.font.SysFont(None, 25)
+        legend_font = pygame.font.SysFont(None, 17)
+
+        heatmap_x = panel.x + 335
+        heatmap_y = panel.y + 110
+
+        cell_size = min(
+            18,
+            max(8, (panel.width - 350 - 16) // 8)
+        )
+
+        cell_gap = 2
+
+        heatmap_title = heatmap_title_font.render(
+            "TOF 8x8 HEATMAP",
+            True,
+            (100, 220, 255)
+        )
+
+        screen.blit(
+            heatmap_title,
+            (heatmap_x, panel.y + 75)
+        )
+
+        tof_grid = sensor_array.tof_grid
+
+        max_range_mm = 4000
+
+        for row in range(8):
+            for col in range(8):
+
+                distance = int(tof_grid[row][col])
+
+                if distance <= 0:
+
+                    # Invalid or unavailable reading
+                    cell_color = (100, 100, 100)
+
+                else:
+
+                    # Clamp distance to sensor range
+                    distance = min(
+                        distance,
+                        max_range_mm
+                    )
+
+                    ratio = distance / max_range_mm
+
+                    # Close = Red, Far = Blue
+                    red = int(255 * (1 - ratio))
+                    green = 35
+                    blue = int(255 * ratio)
+
+                    cell_color = (
+                        red,
+                        green,
+                        blue
+                    )
+
+                cell_rect = pygame.Rect(
+                    heatmap_x + col * (cell_size + cell_gap),
+                    heatmap_y + row * (cell_size + cell_gap),
+                    cell_size,
+                    cell_size
+                )
+
+                pygame.draw.rect(
+                    screen,
+                    cell_color,
+                    cell_rect,
+                    border_radius=2
+                )
+
+                pygame.draw.rect(
+                    screen,
+                    (210, 220, 230),
+                    cell_rect,
+                    1,
+                    border_radius=2
+                )
+
+        # Heatmap legend
+        legend_y = heatmap_y + 8 * (cell_size + cell_gap) + 8
+
+        legend_text = legend_font.render(
+            "Near: Red   Far: Blue",
+            True,
+            (230, 230, 230)
+        )
+
+        screen.blit(
+            legend_text,
+            (heatmap_x, legend_y)
+        )
+
+        invalid_text = legend_font.render(
+            "Grey: Invalid",
+            True,
+            (180, 180, 180)
+        )
+
+        screen.blit(
+            invalid_text,
+            (heatmap_x, legend_y + 20)
+        )
+
 
     # ----------------------------------------------
     # HIDE / SHOW BUTTON
