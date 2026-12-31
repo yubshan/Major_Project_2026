@@ -1,6 +1,7 @@
 
 from pathlib import Path
 import sys
+import math
 import pygame
 
 # --------------------------------------------------
@@ -15,14 +16,16 @@ sys.path.insert(0, str(PROJECT_ROOT))
 # SHARED MODULES
 # --------------------------------------------------
 
-from shared.blackboard import Blackboard
+from shared.blackboard import blackboard
 
 from shared.coordinate_system import (
-    world_to_grid,
     grid_to_world,
     INITIAL_HEADING,
     GRID_CENTER_X,
-    GRID_CENTER_Y
+    GRID_CENTER_Y,
+    GRID_WIDTH,
+    GRID_HEIGHT,
+    CELL_SIZE_CM
 )
 
 from shared.sensor_queue import push_sensor_packet
@@ -59,6 +62,213 @@ from visualization.isometric import grid_to_screen
 
 from config import *
 from constants import *
+
+
+# --------------------------------------------------
+# VALIDATE WIFI DETECTION AND IDENTIFY NEW RESULTS
+# --------------------------------------------------
+
+def get_wifi_detection_signature(detection):
+
+    if not isinstance(detection, dict):
+        return None
+
+    human_x = detection.get("human_x")
+    human_y = detection.get("human_y")
+    confidence = detection.get("confidence")
+    timestamp = detection.get("timestamp")
+
+    numeric_values = (human_x, human_y, confidence)
+
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        for value in numeric_values
+    ):
+        return None
+
+    if not 0.0 <= confidence <= 1.0:
+        return None
+
+    # Timestamp is part of the agreed detection packet.
+    if (
+        isinstance(timestamp, bool)
+        or not isinstance(timestamp, (int, float))
+        or not math.isfinite(timestamp)
+    ):
+        return None
+
+    # A changed timestamp or changed detection values
+    # means a new result has arrived.
+    return (
+        timestamp,
+        human_x,
+        human_y,
+        confidence
+    )
+
+
+# --------------------------------------------------
+# CONVERT WIFI POSITION INTO FIXED WORLD POSITION
+# --------------------------------------------------
+
+def get_wifi_victim_position(robot, detection, map_data):
+
+    if not isinstance(detection, dict):
+        return None
+
+    human_x = detection.get("human_x")
+    human_y = detection.get("human_y")
+    confidence = detection.get("confidence")
+
+    numeric_values = (human_x, human_y, confidence)
+
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        for value in numeric_values
+    ):
+        return None
+
+    if not 0.0 <= confidence <= 1.0:
+        return None
+
+    # Robot's physical position at the moment
+    # this new detection is received.
+    robot_world_x, robot_world_y = grid_to_world(
+        robot.y,
+        robot.x
+    )
+
+    # Convert robot heading into radians.
+    theta = math.radians(robot.angle)
+
+    # Transform robot-relative coordinates
+    # into global world coordinates.
+    victim_world_x = (
+        robot_world_x
+        + human_x * math.cos(theta)
+        - human_y * math.sin(theta)
+    )
+
+    victim_world_y = (
+        robot_world_y
+        + human_x * math.sin(theta)
+        + human_y * math.cos(theta)
+    )
+
+    # Convert world coordinates into fractional grid coordinates.
+    victim_col = (
+        GRID_CENTER_X
+        + victim_world_x / CELL_SIZE_CM
+    )
+
+    victim_row = (
+        GRID_CENTER_Y
+        - victim_world_y / CELL_SIZE_CM
+    )
+
+    # Reject detections outside the simulation map.
+    if not (
+        0 <= victim_row < map_data["rows"]
+        and 0 <= victim_col < map_data["cols"]
+    ):
+        return None
+
+    distance = math.hypot(human_x, human_y)
+
+    return {
+        "row": victim_row,
+        "col": victim_col,
+        "world_x": victim_world_x,
+        "world_y": victim_world_y,
+        "distance": distance,
+        "confidence": confidence,
+        "timestamp": detection.get("timestamp")
+    }
+
+
+# --------------------------------------------------
+# DRAW WIFI VICTIM DETECTION
+# --------------------------------------------------
+
+def draw_wifi_detection(screen, victim_position, camera):
+
+    if victim_position is None:
+        return
+
+    victim_screen_x, victim_screen_y = grid_to_screen(
+        victim_position["row"],
+        victim_position["col"]
+    )
+
+    victim_screen_x, victim_screen_y = camera.apply(
+        victim_screen_x,
+        victim_screen_y
+    )
+
+    # Match the vertical offset used by the robot sprite.
+    victim_screen_y += camera.scale(16)
+
+    victim_screen_x = int(victim_screen_x)
+    victim_screen_y = int(victim_screen_y)
+
+    # ----------------------------------------------
+    # TRANSLUCENT RED DETECTION ZONE
+    # ----------------------------------------------
+
+    zone_radius = max(12, camera.scale(42))
+
+    zone_surface = pygame.Surface(
+        (zone_radius * 2, zone_radius * 2),
+        pygame.SRCALPHA
+    )
+
+    pygame.draw.circle(
+        zone_surface,
+        (255, 0, 0, 65),
+        (zone_radius, zone_radius),
+        zone_radius
+    )
+
+    pygame.draw.circle(
+        zone_surface,
+        (255, 60, 60, 200),
+        (zone_radius, zone_radius),
+        zone_radius,
+        2
+    )
+
+    screen.blit(
+        zone_surface,
+        (
+            victim_screen_x - zone_radius,
+            victim_screen_y - zone_radius
+        )
+    )
+
+    # ----------------------------------------------
+    # SOLID RED VICTIM MARKER
+    # ----------------------------------------------
+
+    marker_radius = max(5, camera.scale(7))
+
+    pygame.draw.circle(
+        screen,
+        (255, 0, 0),
+        (victim_screen_x, victim_screen_y),
+        marker_radius
+    )
+
+    pygame.draw.circle(
+        screen,
+        (255, 255, 255),
+        (victim_screen_x, victim_screen_y),
+        marker_radius,
+        2
+    )
 
 
 # --------------------------------------------------
@@ -126,6 +336,18 @@ robot.rotate(int(INITIAL_HEADING))
 
 
 # --------------------------------------------------
+# INITIALIZE WIFI VICTIM TRACKING
+# --------------------------------------------------
+
+# This stores the last converted world position.
+# It is NOT recalculated every frame.
+victim_position = None
+
+# This remembers which Wi-Fi result was processed last.
+last_wifi_detection_signature = None
+
+
+# --------------------------------------------------
 # INITIALIZE VISITED MAP
 # --------------------------------------------------
 
@@ -155,9 +377,6 @@ sensor_readings = sensor_array.update(
 # --------------------------------------------------
 # SENSOR QUEUE SETTINGS
 # --------------------------------------------------
-
-# Generate one complete sensor packet every 100 ms.
-# This produces 10 packets per second.
 
 SENSOR_PACKET_INTERVAL_MS = 100
 
@@ -198,7 +417,7 @@ navigation_interface.update_robot_state(
 status_panel_visible = True
 
 panel_width = min(540, SCREEN_WIDTH - 20)
-panel_height = 480
+panel_height = min(620, SCREEN_HEIGHT - 90)
 
 right_margin = 5
 bottom_margin = 45
@@ -210,7 +429,6 @@ panel = pygame.Rect(
     panel_height
 )
 
-# Hide / Show button
 toggle_button = pygame.Rect(
     panel.right - 80,
     panel.top - 32,
@@ -239,7 +457,6 @@ while running:
 
             running = False
 
-        # Hide / Show status panel
         elif event.type == pygame.MOUSEBUTTONDOWN:
 
             if event.button == 1:
@@ -248,7 +465,6 @@ while running:
 
                     status_panel_visible = not status_panel_visible
 
-        # Mouse wheel camera zoom
         elif event.type == pygame.MOUSEWHEEL:
 
             if event.y > 0:
@@ -265,7 +481,6 @@ while running:
                     1 / 1.1
                 )
 
-        # Keyboard controls
         elif event.type == pygame.KEYDOWN:
 
             if event.key == pygame.K_i:
@@ -332,6 +547,59 @@ while running:
     robot.update(dt)
 
     # ----------------------------------------------
+    # READ AND PROCESS NEW WIFI DETECTION
+    # ----------------------------------------------
+
+    wifi_detection = blackboard.get("detection/result")
+
+    current_signature = get_wifi_detection_signature(
+        wifi_detection
+    )
+
+    # Only convert the position when a new result arrives.
+    if (
+        current_signature is not None
+        and current_signature != last_wifi_detection_signature
+    ):
+
+        new_victim_position = get_wifi_victim_position(
+            robot,
+            wifi_detection,
+            map_data
+        )
+
+        # Remember this result so it is not recalculated
+        # every frame as the robot moves.
+        last_wifi_detection_signature = current_signature
+
+        if new_victim_position is not None:
+
+            victim_position = new_victim_position
+
+            print("\n--- NEW WIFI VICTIM DETECTION ---")
+
+            print(
+                f"World position: "
+                f"({victim_position['world_x']:.1f}, "
+                f"{victim_position['world_y']:.1f}) cm"
+            )
+
+            print(
+                f"Confidence: "
+                f"{victim_position['confidence'] * 100:.1f}%"
+            )
+
+        else:
+
+            # A new valid detection outside the map
+            # should not leave an old marker visible.
+            victim_position = None
+
+            print(
+                "New Wi-Fi detection is outside the simulation map."
+            )
+
+    # ----------------------------------------------
     # PROCESS NAVIGATION COMMANDS
     # ----------------------------------------------
 
@@ -357,10 +625,16 @@ while running:
 
         elif command == "rescue":
 
-            print(
-                "Rescue command received. "
-                "Waiting for dynamic Wi-Fi CSI detection integration."
-            )
+            if victim_position is not None:
+
+                print(
+                    "Victim detection available:",
+                    f"{victim_position['confidence'] * 100:.1f}% confidence"
+                )
+
+            else:
+
+                print("No Wi-Fi victim detection available.")
 
     # ----------------------------------------------
     # UPDATE VISITED POSITION
@@ -391,16 +665,10 @@ while running:
         >= SENSOR_PACKET_INTERVAL_MS
     ):
 
-        # Convert current robot grid position
-        # into physical world coordinates (cm).
-
         robot_world_x, robot_world_y = grid_to_world(
             robot.y,
             robot.x
         )
-
-        # Generate five ultrasonic readings
-        # and the 8x8 ToF distance grid.
 
         sensor_packet = build_sensor_json(
             robot_world_x,
@@ -408,8 +676,6 @@ while running:
             robot.angle,
             map_data
         )
-
-        # Push validated packet into shared FIFO queue.
 
         push_sensor_packet(sensor_packet)
 
@@ -512,7 +778,6 @@ while running:
 
     render_items = []
 
-    # Add walls and earthquake rubble
     for row in range(map_data["rows"]):
 
         for col in range(map_data["cols"]):
@@ -531,7 +796,6 @@ while running:
                     (row + col, "rubble", row, col)
                 )
 
-    # Add robot
     render_items.append(
         (
             robot.x + robot.y,
@@ -592,21 +856,27 @@ while running:
     )
 
     # ----------------------------------------------
+    # DRAW FIXED WIFI VICTIM MARKER
+    # ----------------------------------------------
+
+    draw_wifi_detection(
+        screen,
+        victim_position,
+        camera
+    )
+
+    # ----------------------------------------------
     # ROBOT STATUS PANEL
     # ----------------------------------------------
 
     if status_panel_visible:
 
         font = pygame.font.SysFont(None, 21)
-
         title_font = pygame.font.SysFont(None, 29)
 
-        # Actual front sensor reading
         front_reading = sensor_readings["front"]
-
         obstacle_status = front_reading["status"]
 
-        # Robot heading
         directions = {
             0: "Front (+X)",
             90: "Left (+Y)",
@@ -616,7 +886,6 @@ while running:
 
         direction_name = directions[robot.angle]
 
-        # Physical position relative to starting point
         robot_x_cm = (
             robot.x - GRID_CENTER_X
         ) * CELL_SIZE_CM
@@ -625,7 +894,6 @@ while running:
             GRID_CENTER_Y - robot.y
         ) * CELL_SIZE_CM
 
-        # Movement status
         if robot.is_moving:
 
             movement_status = "Moving"
@@ -638,7 +906,10 @@ while running:
 
             movement_status = "Idle"
 
-        # Semi-transparent panel background
+        # ------------------------------------------
+        # PANEL BACKGROUND
+        # ------------------------------------------
+
         panel_surface = pygame.Surface(
             (panel.width, panel.height),
             pygame.SRCALPHA
@@ -664,7 +935,10 @@ while running:
             panel.topleft
         )
 
+        # ------------------------------------------
         # PANEL TITLE
+        # ------------------------------------------
+
         title = title_font.render(
             "ROBOT STATUS",
             True,
@@ -676,7 +950,10 @@ while running:
             (panel.x + 15, panel.y + 12)
         )
 
+        # ------------------------------------------
         # ROBOT INFORMATION
+        # ------------------------------------------
+
         status_lines = [
             f"Heading: {robot.angle} degrees",
             f"Facing: {direction_name}",
@@ -703,7 +980,10 @@ while running:
 
             y += 23
 
+        # ------------------------------------------
         # FRONT OBSTACLE STATUS
+        # ------------------------------------------
+
         if obstacle_status == "Clear":
 
             obstacle_color = (0, 220, 100)
@@ -733,7 +1013,75 @@ while running:
 
         y += 32
 
-        # SENSOR SECTION TITLE
+        # ------------------------------------------
+        # WIFI VICTIM DETECTION STATUS
+        # ------------------------------------------
+
+        wifi_title = font.render(
+            "WI-FI VICTIM DETECTION",
+            True,
+            (255, 100, 100)
+        )
+
+        screen.blit(
+            wifi_title,
+            (panel.x + 15, y)
+        )
+
+        y += 25
+
+        if victim_position is not None:
+
+            confidence_percent = (
+                victim_position["confidence"] * 100
+            )
+
+            detection_lines = [
+                "Victim detected",
+                f"Distance at detection: {victim_position['distance']:.1f} cm",
+                f"Confidence: {confidence_percent:.1f}%",
+                (
+                    f"World: ({victim_position['world_x']:.1f}, "
+                    f"{victim_position['world_y']:.1f}) cm"
+                )
+            ]
+
+            for line in detection_lines:
+
+                wifi_text = font.render(
+                    line,
+                    True,
+                    (255, 110, 110)
+                )
+
+                screen.blit(
+                    wifi_text,
+                    (panel.x + 15, y)
+                )
+
+                y += 20
+
+        else:
+
+            wifi_text = font.render(
+                "No victim detected",
+                True,
+                (180, 190, 200)
+            )
+
+            screen.blit(
+                wifi_text,
+                (panel.x + 15, y)
+            )
+
+            y += 20
+
+        y += 8
+
+        # ------------------------------------------
+        # ULTRASONIC SENSOR SECTION
+        # ------------------------------------------
+
         sensor_title = font.render(
             "ULTRASONIC SENSOR READINGS",
             True,
@@ -758,7 +1106,6 @@ while running:
         for sensor_name, display_name in sensor_names.items():
 
             reading = sensor_readings[sensor_name]
-
             sensor_status = reading["status"]
 
             if sensor_status == "Clear":
@@ -777,7 +1124,6 @@ while running:
 
                 color = (160, 160, 160)
 
-            # Detection type
             sensor_text = font.render(
                 f"{display_name}: {sensor_status}",
                 True,
@@ -791,7 +1137,6 @@ while running:
 
             y += 18
 
-            # Detection distance
             distance_text = font.render(
                 f"Distance: {reading['distance']:.1f} tiles",
                 True,
@@ -838,18 +1183,17 @@ while running:
         max_range_mm = 4000
 
         for row in range(8):
+
             for col in range(8):
 
                 distance = int(tof_grid[row][col])
 
                 if distance <= 0:
 
-                    # Invalid or unavailable reading
                     cell_color = (100, 100, 100)
 
                 else:
 
-                    # Clamp distance to sensor range
                     distance = min(
                         distance,
                         max_range_mm
@@ -857,7 +1201,6 @@ while running:
 
                     ratio = distance / max_range_mm
 
-                    # Close = Red, Far = Blue
                     red = int(255 * (1 - ratio))
                     green = 35
                     blue = int(255 * ratio)
@@ -890,8 +1233,15 @@ while running:
                     border_radius=2
                 )
 
-        # Heatmap legend
-        legend_y = heatmap_y + 8 * (cell_size + cell_gap) + 8
+        # ------------------------------------------
+        # HEATMAP LEGEND
+        # ------------------------------------------
+
+        legend_y = (
+            heatmap_y
+            + 8 * (cell_size + cell_gap)
+            + 8
+        )
 
         legend_text = legend_font.render(
             "Near: Red   Far: Blue",
@@ -915,13 +1265,11 @@ while running:
             (heatmap_x, legend_y + 20)
         )
 
-
     # ----------------------------------------------
     # HIDE / SHOW BUTTON
     # ----------------------------------------------
 
     button_color = (45, 65, 85)
-
     button_border = (120, 180, 210)
 
     pygame.draw.rect(

@@ -32,4 +32,8 @@ class Blackboard:
             if keys is None:
                 return deepcopy(self._data)
             return deepcopy({key: self._data.get(key) for key in keys})
+
+
+# One shared instance used by all modules.
+blackboard = Blackboard()
         
