@@ -14,19 +14,17 @@ class Renderer:
 
         # Asset directories
         base_dir = Path(__file__).resolve().parents[1]
-
         wall_dir = base_dir / "assets" / "walls"
         rubble_dir = base_dir / "assets" / "rubble"
 
         # ------------------------------------------
-        # LOAD ONE CRACKED WALL IMAGE
+        # LOAD WALL ASSETS
         # ------------------------------------------
 
         self.wall_image = pygame.image.load(
             str(wall_dir / "cracked_wall.png")
         ).convert_alpha()
 
-        # Create opposite-facing version
         self.wall_image_flipped = pygame.transform.flip(
             self.wall_image,
             True,
@@ -34,7 +32,7 @@ class Renderer:
         )
 
         # ------------------------------------------
-        # LOAD RUBBLE IMAGES
+        # LOAD RUBBLE ASSETS
         # ------------------------------------------
 
         rubble_files = [
@@ -52,7 +50,7 @@ class Renderer:
             for name in rubble_files
         }
 
-        # Cache scaled images for performance
+        # Cache scaled images
         self.scaled_cache = {}
 
         print("Cracked wall asset loaded!")
@@ -82,15 +80,8 @@ class Renderer:
 
         if cache_key not in self.scaled_cache:
 
-            scaled_width = max(
-                1,
-                camera.scale(width)
-            )
-
-            scaled_height = max(
-                1,
-                camera.scale(height)
-            )
+            scaled_width = max(1, camera.scale(width))
+            scaled_height = max(1, camera.scale(height))
 
             self.scaled_cache[cache_key] = (
                 pygame.transform.smoothscale(
@@ -120,14 +111,12 @@ class Renderer:
             (x - half_width, y + half_height)
         ]
 
-        # Concrete-grey floor
         pygame.draw.polygon(
             self.screen,
             (135, 135, 130),
             points
         )
 
-        # Tile border
         pygame.draw.polygon(
             self.screen,
             (75, 75, 72),
@@ -154,7 +143,6 @@ class Renderer:
             (x - half_width, y + half_height)
         ]
 
-        # Blue visited area
         pygame.draw.polygon(
             self.screen,
             (70, 135, 175),
@@ -169,70 +157,97 @@ class Renderer:
         )
 
     # ----------------------------------------------
-    # DRAW CRACKED WALL
+    # CHECK WALL NEIGHBOURS
     # ----------------------------------------------
 
-    def draw_wall(self, row, col, camera, tiles=None):
+    def get_wall_neighbours(self, row, col, tiles):
 
-        use_flipped = False
+        rows = len(tiles)
+        cols = len(tiles[0])
 
-        if tiles is not None:
-
-            rows = len(tiles)
-            cols = len(tiles[0])
-
-            # Check walls in the column direction
-            horizontal_wall = (
-                col > 0 and tiles[row][col - 1] == TILE_WALL
-            ) or (
+        return {
+            "left": (
+                col > 0
+                and tiles[row][col - 1] == TILE_WALL
+            ),
+            "right": (
                 col < cols - 1
                 and tiles[row][col + 1] == TILE_WALL
-            )
-
-            # Check walls in the row direction
-            vertical_wall = (
-                row > 0 and tiles[row - 1][col] == TILE_WALL
-            ) or (
+            ),
+            "up": (
+                row > 0
+                and tiles[row - 1][col] == TILE_WALL
+            ),
+            "down": (
                 row < rows - 1
                 and tiles[row + 1][col] == TILE_WALL
             )
+        }
 
-            # Use opposite-facing sprite when the
-            # wall continues along the row direction.
-            if vertical_wall and not horizontal_wall:
-                use_flipped = True
+    # ----------------------------------------------
+    # DRAW WALL
+    # ----------------------------------------------
 
-        if use_flipped:
-
-            image = self.wall_image_flipped
-            image_name = "cracked_wall_flipped"
-
-        else:
-
-            image = self.wall_image
-            image_name = "cracked_wall"
-
-        sprite = self.get_scaled_image(
-            image,
-            image_name,
-            camera,
-            64,
-            88
-        )
+   
+    def draw_wall(self, row, col, camera, tiles=None):
 
         x, y = grid_to_screen(row, col)
 
-        # Anchor sprite at the floor tile
         anchor_x, anchor_y = camera.apply(
             x,
             y + TILE_HEIGHT
         )
 
-        rect = sprite.get_rect(
-            midbottom=(anchor_x, anchor_y)
+        half_w = camera.scale(TILE_WIDTH // 2)
+        half_h = camera.scale(TILE_HEIGHT // 2)
+
+        wall_height = camera.scale(42)
+
+        # Dark grey damaged-concrete colours
+        top_color = (115, 115, 110)
+        left_color = (75, 75, 72)
+        right_color = (90, 90, 85)
+        outline_color = (45, 45, 43)
+
+        # Top face
+        top = [
+            (anchor_x, anchor_y - wall_height),
+            (anchor_x + half_w, anchor_y - wall_height + half_h),
+            (anchor_x, anchor_y - wall_height + half_h * 2),
+            (anchor_x - half_w, anchor_y - wall_height + half_h)
+        ]
+
+        # Left side
+        left = [
+            top[3],
+            top[2],
+            (anchor_x, anchor_y + half_h),
+            (anchor_x - half_w, anchor_y)
+        ]
+
+        # Right side
+        right = [
+            top[2],
+            top[1],
+            (anchor_x + half_w, anchor_y),
+            (anchor_x, anchor_y + half_h)
+        ]
+
+        pygame.draw.polygon(
+            self.screen, left_color, left
         )
 
-        self.screen.blit(sprite, rect)
+        pygame.draw.polygon(
+            self.screen, right_color, right
+        )
+
+        pygame.draw.polygon(
+            self.screen, top_color, top
+        )
+
+        pygame.draw.polygon(
+            self.screen, outline_color, top, 1
+        )
 
     # ----------------------------------------------
     # DRAW EARTHQUAKE RUBBLE
@@ -242,8 +257,9 @@ class Renderer:
 
         rubble_names = list(self.rubble_images.keys())
 
-        # Deterministic variation for each rubble tile
-        index = (row * 5 + col * 11) % len(rubble_names)
+        index = (
+            row * 5 + col * 11
+        ) % len(rubble_names)
 
         name = rubble_names[index]
         image = self.rubble_images[name]
@@ -264,7 +280,10 @@ class Renderer:
         )
 
         rect = sprite.get_rect(
-            midbottom=(anchor_x, anchor_y)
+            midbottom=(
+                anchor_x,
+                anchor_y - camera.scale(3)
+            )
         )
 
         self.screen.blit(sprite, rect)
